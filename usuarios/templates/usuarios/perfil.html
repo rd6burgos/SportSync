@@ -30,10 +30,35 @@
       </div>
       <h3 class="mt-6 text-lg font-bold">Foto de perfil</h3>
       <p class="mb-3 text-sm text-slate-500">Selecciona una imagen si también deseas actualizar tu foto.</p>
-      {{ form.foto_perfil }}
+      <div class="flex flex-wrap items-center gap-3">
+        <input type="file" name="{{ form.foto_perfil.html_name }}" id="{{ form.foto_perfil.id_for_label }}" accept="image/*" class="peer sr-only" aria-describedby="foto-perfil-archivo" data-profile-image-input>
+        <label for="{{ form.foto_perfil.id_for_label }}" class="inline-flex cursor-pointer rounded-full bg-cyan-100 px-4 py-2 font-semibold text-cyan-900 transition hover:bg-cyan-200 peer-focus:ring-2 peer-focus:ring-cyan-700">
+          Seleccionar imagen
+        </label>
+        <span id="foto-perfil-archivo" class="text-sm text-slate-600" aria-live="polite">Ningún archivo seleccionado</span>
+      </div>
+      {% if user.foto_perfil %}
+        <label for="{{ form.foto_perfil.id_for_label }}-clear" class="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" name="{{ form.foto_perfil.html_name }}-clear" id="{{ form.foto_perfil.id_for_label }}-clear" class="rounded border-slate-300 text-cyan-700 focus:ring-cyan-600" data-profile-image-clear>
+          Quitar foto actual
+        </label>
+      {% endif %}
       {% for error in form.foto_perfil.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
       <button type="submit" class="mt-4 rounded-full bg-cyan-700 px-6 py-2.5 font-bold text-white hover:bg-cyan-800">Guardar cambios</button>
     </form>
+    <details class="mt-8 border-t border-slate-200 pt-6">
+      <summary class="cursor-pointer text-lg font-bold">Personalización de interfaz</summary>
+      <p class="mt-2 text-sm text-slate-500">Elige un color para el fondo y los elementos principales de SportSync.</p>
+      <div class="mt-4 flex flex-wrap gap-4" role="group" aria-label="Colores de la interfaz">
+        <button type="button" data-theme-choice data-theme="oceano" data-theme-name="Océano" aria-label="Tema Océano" aria-pressed="false" title="Océano" class="h-11 w-11 rounded-full border-4 border-white bg-[#0086b5] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+        <button type="button" data-theme-choice data-theme="bosque" data-theme-name="Bosque" aria-label="Tema Bosque" aria-pressed="false" title="Bosque" class="h-11 w-11 rounded-full border-4 border-white bg-[#16875d] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+        <button type="button" data-theme-choice data-theme="coral" data-theme-name="Coral" aria-label="Tema Coral" aria-pressed="false" title="Coral" class="h-11 w-11 rounded-full border-4 border-white bg-[#c04455] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+        <button type="button" data-theme-choice data-theme="violeta" data-theme-name="Violeta" aria-label="Tema Violeta" aria-pressed="false" title="Violeta" class="h-11 w-11 rounded-full border-4 border-white bg-[#7651a8] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+        <button type="button" data-theme-choice data-theme="ambar" data-theme-name="Ámbar" aria-label="Tema Ámbar" aria-pressed="false" title="Ámbar" class="h-11 w-11 rounded-full border-4 border-white bg-[#c06b25] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+        <button type="button" data-theme-choice data-theme="grafito" data-theme-name="Grafito" aria-label="Tema Grafito" aria-pressed="false" title="Grafito" class="h-11 w-11 rounded-full border-4 border-white bg-[#465569] shadow ring-1 ring-slate-300 transition hover:scale-110 focus:outline-none focus:ring-4 focus:ring-slate-300"></button>
+      </div>
+      <p data-theme-status class="mt-3 text-sm text-slate-500" role="status" aria-live="polite">La selección se guarda en este navegador.</p>
+    </details>
     <div class="mt-8 border-t border-slate-200 pt-6">
       <h3 class="text-lg font-bold">Contraseña</h3>
       <div class="mt-3 flex flex-wrap items-center gap-4"><span class="rounded-lg bg-slate-100 px-4 py-2 font-mono tracking-widest">••••••••••••</span><button type="button" disabled class="cursor-not-allowed rounded-full border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-400" title="Disponible próximamente">Cambiar contraseña</button></div>
@@ -41,4 +66,22 @@
     </div>
   </div>
 </section>
+<script>
+  (() => {
+    const selectorFoto = document.querySelector("[data-profile-image-input]");
+    const nombreArchivo = document.getElementById("foto-perfil-archivo");
+    const quitarFoto = document.querySelector("[data-profile-image-clear]");
+
+    if (!selectorFoto || !nombreArchivo) return;
+
+    selectorFoto.addEventListener("change", () => {
+      nombreArchivo.textContent = selectorFoto.files.length
+        ? selectorFoto.files[0].name
+        : "Ningún archivo seleccionado";
+      if (selectorFoto.files.length && quitarFoto) {
+        quitarFoto.checked = false;
+      }
+    });
+  })();
+</script>
 {% endblock %}
