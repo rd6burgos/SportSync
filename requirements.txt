@@ -2,3 +2,4 @@ Django>=5.2,<5.3
 segno
 
 Pillow>=10.0
+reportlab>=4.2,<5
