@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+
+{% block titulo %}Reportes | SportSync{% endblock %}
+
+{% block contenido %}
+<section class="mx-auto max-w-5xl px-6 py-12">
+  <div class="rounded-2xl bg-white p-8 text-slate-900 shadow-lg">
+    <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-3xl font-bold">Reportes</h1>
+        <p class="mt-2 text-slate-600">Descarga un PDF con inscripciones, pagos, asistencia QR y resultados de cada torneo.</p>
+      </div>
+      <a href="{% url 'actividades:panel_actividades_organizador' %}" class="rounded-lg border border-blue-700 px-5 py-3 font-semibold text-blue-700 hover:bg-blue-50">
+        Volver a mis actividades
+      </a>
+    </div>
+
+    <div class="space-y-4">
+      {% for actividad in actividades %}
+        <article class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-5">
+          <div>
+            <h2 class="text-lg font-semibold">{{ actividad.nombre }}</h2>
+            <p class="mt-1 text-xs text-slate-500">Fecha: {{ actividad.fecha_inicio|date:"d/m/Y" }}</p>
+            <p class="mt-1 text-sm text-slate-600">
+              {{ actividad.get_tipo_display }} · {{ actividad.get_estado_display }}
+            </p>
+          </div>
+          <a href="{% url 'actividades:descargar_reporte_pdf' actividad.id %}" class="rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800">
+            Descargar PDF
+          </a>
+        </article>
+      {% empty %}
+        <p class="rounded-lg bg-slate-100 p-5 text-slate-600">Todavía no has creado actividades para reportar.</p>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}
