@@ -7,7 +7,70 @@ from django.utils import timezone
 from inscripciones.models import Inscripcion
 from usuarios.models import Usuario
 
+from .forms import ActividadForm
 from .models import Actividad
+
+
+class ActividadFormTests(TestCase):
+
+    def setUp(self):
+        self.organizador = Usuario.objects.create_user(
+            "organizador-form@example.com",
+            "clave-segura-123",
+            rol="organizador",
+        )
+        inicio = timezone.localtime(timezone.now()) + timedelta(days=2)
+        self.datos = {
+            "nombre": "Torneo de prueba",
+            "descripcion": "Descripción",
+            "tipo": Actividad.Tipo.TORNEO,
+            "formato_torneo": Actividad.FormatoTorneo.ELIMINATORIA_EQUIPOS,
+            "deporte": "Baloncesto",
+            "deporte_otro": "",
+            "ubicacion": "Cancha",
+            "fecha_inicio": inicio.strftime("%Y-%m-%dT%H:%M"),
+            "fecha_fin": (inicio + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+            "cupo_maximo": 12,
+            "costo": "0.00",
+        }
+
+    def test_torneo_guarda_deporte_y_formato_elegidos(self):
+        form = ActividadForm(self.datos)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        actividad = form.save(commit=False)
+        self.assertEqual(actividad.deporte, "Baloncesto")
+        self.assertEqual(
+            actividad.formato_torneo,
+            Actividad.FormatoTorneo.ELIMINATORIA_EQUIPOS,
+        )
+
+    def test_otro_deporte_requiere_y_guarda_el_nombre_personalizado(self):
+        datos = {**self.datos, "deporte": "__otro__", "deporte_otro": "Escalada"}
+        form = ActividadForm(datos)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["deporte"], "Escalada")
+
+    def test_el_formulario_de_edicion_conserva_un_deporte_existente_personalizado(self):
+        inicio = timezone.now() + timedelta(days=2)
+        actividad = Actividad.objects.create(
+            nombre="Torneo existente",
+            descripcion="Prueba",
+            deporte="Ping pong",
+            tipo=Actividad.Tipo.TORNEO,
+            ubicacion="Cancha",
+            fecha_inicio=inicio,
+            fecha_fin=inicio + timedelta(hours=2),
+            cupo_maximo=8,
+            organizador=self.organizador,
+        )
+        form = ActividadForm(instance=actividad)
+
+        self.assertIn(
+            ("Ping pong", "Ping pong"),
+            form.fields["deporte"].choices,
+        )
 
 
 class DetalleActividadHistoricaTests(TestCase):

@@ -17,7 +17,7 @@
         </h1>
 
         <p class="mb-6 text-slate-600">
-            Completa los datos de tu actividad o torneo individual.
+            Completa los datos de tu actividad o torneo deportivo.
             Se guardará como borrador.
         </p>
 
@@ -32,7 +32,9 @@
             {% endif %}
 
             {% for field in form %}
-                <div class="mb-5">
+                <div class="mb-5"
+                     {% if field.name == "formato_torneo" %}id="formato-torneo-campo"{% endif %}
+                     {% if field.name == "deporte_otro" %}id="otro-deporte-campo"{% endif %}>
                     <label for="{{ field.id_for_label }}"
                            class="mb-2 block font-semibold">
                         {{ field.label }}
@@ -75,4 +77,20 @@
         </form>
     </div>
 </section>
+
+<script>
+    const tipoActividad = document.getElementById("id_tipo");
+    const formatoTorneo = document.getElementById("formato-torneo-campo");
+    const deporteSelect = document.getElementById("id_deporte");
+    const otroDeporte = document.getElementById("otro-deporte-campo");
+
+    function actualizarCamposTorneo() {
+        formatoTorneo.hidden = tipoActividad.value !== "torneo";
+        otroDeporte.hidden = deporteSelect.value !== "__otro__";
+    }
+
+    tipoActividad.addEventListener("change", actualizarCamposTorneo);
+    deporteSelect.addEventListener("change", actualizarCamposTorneo);
+    actualizarCamposTorneo();
+</script>
 {% endblock %}

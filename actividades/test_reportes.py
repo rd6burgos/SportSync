@@ -6,7 +6,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from inscripciones.models import Asistencia, Inscripcion, Pago
-from torneos.models import Equipo, Partido, PartidoEquipo
+from torneos.models import (
+    Equipo,
+    Partido,
+    PartidoEliminatoria,
+    PartidoEquipo,
+)
 from usuarios.models import Usuario
 
 from .models import Actividad
@@ -131,6 +136,17 @@ class ReportesOrganizadorTests(TestCase):
             marcador_a=3,
             marcador_b=0,
         )
+        PartidoEliminatoria.objects.create(
+            torneo=self.torneo,
+            modalidad=PartidoEliminatoria.Modalidad.INDIVIDUAL,
+            ronda_numero=1,
+            posicion=1,
+            participante_a=self.participante,
+            participante_b=self.rival,
+            estado=PartidoEliminatoria.Estado.JUGADO,
+            marcador_a=2,
+            marcador_b=1,
+        )
 
         respuesta = self.client.get(
             reverse(
@@ -148,6 +164,8 @@ class ReportesOrganizadorTests(TestCase):
         self.assertIn(b"Validado", respuesta.content)
         self.assertIn(b"Azules vs Rojos", respuesta.content)
         self.assertIn(b"2 - 1", respuesta.content)
+        self.assertIn(b"Eliminatoria", respuesta.content)
+        self.assertIn(b"individual", respuesta.content)
         self.assertIn(b"3 - 0", respuesta.content)
 
     def test_organizador_no_puede_descargar_reporte_de_otra_cuenta(self):

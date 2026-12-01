@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -196,3 +197,193 @@ class PartidoEquipo(models.Model):
             return None
 
         return self.equipo_a if self.marcador_a > self.marcador_b else self.equipo_b
+
+
+class PartidoEliminatoria(models.Model):
+    """Un espacio editable dentro del esquema de eliminatorias del torneo."""
+
+    class Modalidad(models.TextChoices):
+        INDIVIDUAL = "individual", "Individual"
+        EQUIPOS = "equipos", "Equipos"
+
+    class Estado(models.TextChoices):
+        PROGRAMADO = "programado", "Programado"
+        JUGADO = "jugado", "Jugado"
+
+    torneo = models.ForeignKey(
+        "actividades.Actividad",
+        on_delete=models.PROTECT,
+        related_name="partidos_eliminatoria",
+        limit_choices_to={"tipo": "torneo"},
+    )
+    modalidad = models.CharField(max_length=12, choices=Modalidad.choices)
+    ronda_numero = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)]
+    )
+    posicion = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)]
+    )
+    participante_a = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="eliminatorias_como_a",
+    )
+    participante_b = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="eliminatorias_como_b",
+    )
+    equipo_a = models.ForeignKey(
+        Equipo,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="eliminatorias_como_a",
+    )
+    equipo_b = models.ForeignKey(
+        Equipo,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="eliminatorias_como_b",
+    )
+    marcador_a = models.PositiveSmallIntegerField(null=True, blank=True)
+    marcador_b = models.PositiveSmallIntegerField(null=True, blank=True)
+    estado = models.CharField(
+        max_length=15,
+        choices=Estado.choices,
+        default=Estado.PROGRAMADO,
+    )
+    resultado_registrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="resultados_eliminatoria_registrados",
+    )
+    fecha_resultado = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["ronda_numero", "posicion", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["torneo", "ronda_numero", "posicion"],
+                name="eliminatoria_posicion_unica",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        modalidad="individual",
+                        equipo_a__isnull=True,
+                        equipo_b__isnull=True,
+                    )
+                    | models.Q(
+                        modalidad="equipos",
+                        participante_a__isnull=True,
+                        participante_b__isnull=True,
+                    )
+                ),
+                name="eliminatoria_modalidad_consistente",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(participante_a__isnull=True)
+                    | models.Q(participante_b__isnull=True)
+                    | ~models.Q(participante_a=models.F("participante_b"))
+                ),
+                name="eliminatoria_participantes_distintos",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(equipo_a__isnull=True)
+                    | models.Q(equipo_b__isnull=True)
+                    | ~models.Q(equipo_a=models.F("equipo_b"))
+                ),
+                name="eliminatoria_equipos_distintos",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(marcador_a__isnull=True, marcador_b__isnull=True)
+                    | models.Q(marcador_a__isnull=False, marcador_b__isnull=False)
+                ),
+                name="eliminatoria_marcadores_completos",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(estado="jugado")
+                    | (
+                        models.Q(marcador_a__isnull=False)
+                        & (
+                            models.Q(marcador_a__gt=models.F("marcador_b"))
+                            | models.Q(marcador_a__lt=models.F("marcador_b"))
+                        )
+                        & (
+                            models.Q(
+                                modalidad="individual",
+                                participante_a__isnull=False,
+                                participante_b__isnull=False,
+                            )
+                            | models.Q(
+                                modalidad="equipos",
+                                equipo_a__isnull=False,
+                                equipo_b__isnull=False,
+                            )
+                        )
+                    )
+                ),
+                name="eliminatoria_jugada_tiene_ganador",
+            ),
+        ]
+
+    @property
+    def competidor_a(self):
+        return self.participante_a if self.modalidad == self.Modalidad.INDIVIDUAL else self.equipo_a
+
+    @property
+    def competidor_b(self):
+        return self.participante_b if self.modalidad == self.Modalidad.INDIVIDUAL else self.equipo_b
+
+    @property
+    def competidor_a_nombre(self):
+        competidor = self.competidor_a
+        if competidor is None:
+            return ""
+        return (
+            competidor.nombre_publico()
+            if self.modalidad == self.Modalidad.INDIVIDUAL
+            else competidor.nombre
+        )
+
+    @property
+    def competidor_b_nombre(self):
+        competidor = self.competidor_b
+        if competidor is None:
+            return ""
+        return (
+            competidor.nombre_publico()
+            if self.modalidad == self.Modalidad.INDIVIDUAL
+            else competidor.nombre
+        )
+
+    @property
+    def ganador(self):
+        if self.marcador_a is None or self.marcador_b is None:
+            return self.competidor_a if self.competidor_a and not self.competidor_b else None
+        if self.marcador_a == self.marcador_b:
+            return None
+        return self.competidor_a if self.marcador_a > self.marcador_b else self.competidor_b
+
+    @property
+    def ganador_nombre(self):
+        ganador = self.ganador
+        if ganador is None:
+            return ""
+        return (
+            ganador.nombre_publico()
+            if self.modalidad == self.Modalidad.INDIVIDUAL
+            else ganador.nombre
+        )

@@ -10,7 +10,14 @@ from django.utils import timezone
 class Actividad(models.Model):
     class Tipo(models.TextChoices):
         ACTIVIDAD = "actividad", "Actividad deportiva"
-        TORNEO = "torneo", "Torneo individual"
+        TORNEO = "torneo", "Torneo deportivo"
+
+    class FormatoTorneo(models.TextChoices):
+        LEGADO = "legado", "Formato actual (individual y equipos)"
+        LIGA_INDIVIDUAL = "liga_individual", "Liga individual (1 vs. 1)"
+        LIGA_EQUIPOS = "liga_equipos", "Liga por equipos"
+        ELIMINATORIA_INDIVIDUAL = "eliminatoria_individual", "Eliminatorias individuales"
+        ELIMINATORIA_EQUIPOS = "eliminatoria_equipos", "Eliminatorias por equipos"
 
     class Estado(models.TextChoices):
         BORRADOR = "borrador", "Borrador"
@@ -31,6 +38,12 @@ class Actividad(models.Model):
         max_length=20,
         choices=Tipo.choices,
         default=Tipo.ACTIVIDAD,
+    )
+
+    formato_torneo = models.CharField(
+        max_length=30,
+        choices=FormatoTorneo.choices,
+        default=FormatoTorneo.LEGADO,
     )
 
     deporte = models.CharField(max_length=100)

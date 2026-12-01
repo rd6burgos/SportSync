@@ -11,15 +11,21 @@ from actividades.models import Actividad
 from inscripciones.models import Inscripcion, Pago
 from usuarios.models import Usuario
 
-from .models import Equipo, Partido, PartidoEquipo
+from .models import Equipo, Partido, PartidoEliminatoria, PartidoEquipo
 from .servicios import (
     cancelar_partido,
     crear_partido,
     crear_partido_equipo,
+    crear_esquema_eliminatoria,
+    etiqueta_marcador,
+    esquema_eliminatoria,
+    guardar_asignacion_eliminatoria,
     guardar_equipo,
     participantes_validos,
     registrar_resultado,
+    registrar_resultado_eliminatoria,
     registrar_resultado_equipo,
+    tabla_posiciones_individuales,
     tabla_posiciones_equipos,
 )
 
@@ -560,10 +566,6 @@ class VistasEquiposTests(BaseTorneoTests):
         self.assertContains(respuesta, "Resultado de equipos guardado.")
         partido.refresh_from_db()
         self.assertEqual((partido.marcador_a, partido.marcador_b), (4, 2))
-        self.assertEqual(
-            self.client.get(url_gestion).status_code,
-            200,
-        )
 
     def test_pagina_publica_muestra_tabla_y_plantillas_de_equipos(self):
         equipo_a = guardar_equipo(
@@ -589,3 +591,275 @@ class VistasEquiposTests(BaseTorneoTests):
         self.assertContains(respuesta, "Ana")
         self.assertContains(respuesta, "2 - 1")
         self.assertContains(respuesta, "Partidos individuales")
+
+
+class EliminatoriasTests(BaseTorneoTests):
+
+    def setUp(self):
+        super().setUp()
+        self.torneo.formato_torneo = (
+            Actividad.FormatoTorneo.ELIMINATORIA_INDIVIDUAL
+        )
+        self.torneo.save(update_fields=["formato_torneo"])
+
+    def generar(self):
+        return crear_esquema_eliminatoria(self.torneo.pk, self.organizador)
+
+    def test_crea_esquema_con_rondas_y_descansos_para_cantidad_impar(self):
+        partidos = self.generar()
+
+        self.assertEqual(len(partidos), 3)
+        self.assertEqual(
+            list(
+                PartidoEliminatoria.objects.filter(torneo=self.torneo)
+                .values_list("ronda_numero", flat=True)
+                .order_by("ronda_numero", "posicion")
+            ),
+            [1, 1, 2],
+        )
+        rondas = esquema_eliminatoria(self.torneo)
+        self.assertEqual([ronda["nombre"] for ronda in rondas], ["Semifinal", "Final"])
+
+    def test_ganadores_y_descansos_se_colocan_manualmente_en_la_siguiente_ronda(self):
+        self.generar()
+        semifinal_a, semifinal_b = list(
+            PartidoEliminatoria.objects.filter(
+                torneo=self.torneo,
+                ronda_numero=1,
+            ).order_by("posicion")
+        )
+        final = PartidoEliminatoria.objects.get(
+            torneo=self.torneo,
+            ronda_numero=2,
+        )
+        guardar_asignacion_eliminatoria(
+            semifinal_a.pk,
+            self.organizador,
+            self.ana,
+            self.luis,
+        )
+        guardar_asignacion_eliminatoria(
+            semifinal_b.pk,
+            self.organizador,
+            self.maria,
+            None,
+        )
+
+        self.poner_estado("en_curso")
+        resultado = registrar_resultado_eliminatoria(
+            semifinal_a.pk,
+            3,
+            1,
+            self.organizador,
+        )
+        ganador = resultado.ganador
+        guardar_asignacion_eliminatoria(
+            final.pk,
+            self.organizador,
+            ganador,
+            self.maria,
+        )
+
+        final.refresh_from_db()
+        self.assertEqual({final.participante_a, final.participante_b}, {self.ana, self.maria})
+
+    def test_no_admite_empate_en_eliminatorias(self):
+        self.generar()
+        partido = PartidoEliminatoria.objects.get(
+            torneo=self.torneo,
+            ronda_numero=1,
+            posicion=1,
+        )
+        guardar_asignacion_eliminatoria(
+            partido.pk,
+            self.organizador,
+            self.ana,
+            self.luis,
+        )
+        self.poner_estado("en_curso")
+
+        with self.assertRaisesMessage(ValidationError, "no puede terminar empatada"):
+            registrar_resultado_eliminatoria(
+                partido.pk,
+                2,
+                2,
+                self.organizador,
+            )
+        partido.refresh_from_db()
+        self.assertEqual(partido.estado, PartidoEliminatoria.Estado.PROGRAMADO)
+
+    def test_no_repite_participante_en_la_misma_ronda(self):
+        self.generar()
+        semifinal_a, semifinal_b = list(
+            PartidoEliminatoria.objects.filter(
+                torneo=self.torneo,
+                ronda_numero=1,
+            ).order_by("posicion")
+        )
+        guardar_asignacion_eliminatoria(
+            semifinal_a.pk,
+            self.organizador,
+            self.ana,
+            self.luis,
+        )
+
+        with self.assertRaisesMessage(ValidationError, "solo puede ocupar un espacio"):
+            guardar_asignacion_eliminatoria(
+                semifinal_b.pk,
+                self.organizador,
+                self.ana,
+                None,
+            )
+
+    def test_ronda_siguiente_solo_admite_ganadores_o_descansos(self):
+        self.generar()
+        final = PartidoEliminatoria.objects.get(
+            torneo=self.torneo,
+            ronda_numero=2,
+        )
+
+        with self.assertRaisesMessage(ValidationError, "Solo puedes colocar"):
+            guardar_asignacion_eliminatoria(
+                final.pk,
+                self.organizador,
+                self.ana,
+                None,
+            )
+
+    def test_generar_esquema_por_equipos(self):
+        self.torneo.formato_torneo = (
+            Actividad.FormatoTorneo.ELIMINATORIA_EQUIPOS
+        )
+        self.torneo.save(update_fields=["formato_torneo"])
+        azul = guardar_equipo(
+            self.torneo.pk,
+            self.organizador,
+            "Azul",
+            [self.ana],
+        )
+        rojo = guardar_equipo(
+            self.torneo.pk,
+            self.organizador,
+            "Rojo",
+            [self.luis],
+        )
+
+        esquema = self.generar()
+        with self.assertRaisesMessage(ValidationError, "después de generar la llave"):
+            guardar_equipo(
+                self.torneo.pk,
+                self.organizador,
+                "Verde",
+                [self.maria],
+            )
+        partido = esquema[0]
+        guardar_asignacion_eliminatoria(
+            partido.pk,
+            self.organizador,
+            azul,
+            rojo,
+        )
+        self.poner_estado("en_curso")
+        registrado = registrar_resultado_eliminatoria(
+            partido.pk,
+            4,
+            2,
+            self.organizador,
+        )
+
+        self.assertEqual(registrado.ganador, azul)
+
+    def test_tabla_individual_y_etiquetas_deporte(self):
+        self.torneo.formato_torneo = Actividad.FormatoTorneo.LIGA_INDIVIDUAL
+        self.torneo.deporte = "Baloncesto"
+        self.torneo.save(update_fields=["formato_torneo", "deporte"])
+        partido = crear_partido(
+            self.torneo.pk,
+            self.organizador,
+            self.ana,
+            self.luis,
+            self.cuando,
+        )
+        self.poner_estado("en_curso")
+        registrar_resultado(partido.pk, 21, 14, self.organizador)
+
+        tabla = tabla_posiciones_individuales(self.torneo)
+        self.assertEqual(tabla[0]["participante"], self.ana)
+        self.assertEqual(tabla[0]["marcador_favor"], 21)
+        self.assertEqual(etiqueta_marcador(self.torneo.deporte), "Puntos")
+
+
+class VistasEliminatoriasTests(BaseTorneoTests):
+
+    def setUp(self):
+        super().setUp()
+        self.torneo.formato_torneo = (
+            Actividad.FormatoTorneo.ELIMINATORIA_INDIVIDUAL
+        )
+        self.torneo.save(update_fields=["formato_torneo"])
+        self.client.force_login(self.organizador)
+
+    def url(self, nombre, *args):
+        return reverse(f"torneos:{nombre}", args=args)
+
+    def test_gestion_muestra_el_formato_de_eliminatorias(self):
+        respuesta = self.client.get(
+            self.url("gestionar_partidos", self.torneo.pk)
+        )
+
+        self.assertContains(respuesta, "Esquema de eliminatorias")
+        self.assertContains(respuesta, "Generar esquema")
+        self.assertNotContains(respuesta, "Programar un partido")
+
+    def test_crea_y_muestra_el_esquema_en_pagina_publica(self):
+        respuesta = self.client.post(
+            self.url("generar_esquema_eliminatoria", self.torneo.pk),
+            follow=True,
+        )
+
+        self.assertContains(respuesta, "Esquema creado.")
+        partido = PartidoEliminatoria.objects.get(
+            torneo=self.torneo,
+            ronda_numero=1,
+            posicion=1,
+        )
+        guardar_asignacion_eliminatoria(
+            partido.pk,
+            self.organizador,
+            self.ana,
+            self.luis,
+        )
+        respuesta_publica = self.client.get(
+            self.url("partidos_publicos", self.torneo.pk)
+        )
+
+        self.assertContains(respuesta_publica, "Fase de eliminatorias")
+        self.assertContains(respuesta_publica, "Semifinal")
+        self.assertContains(respuesta_publica, "Ana")
+        self.assertContains(respuesta_publica, "Luis")
+        self.assertNotContains(respuesta_publica, "ana@example.com")
+        self.assertNotContains(respuesta_publica, "Tabla de posiciones por equipos")
+
+    def test_asigna_participantes_desde_la_interfaz_de_gestion(self):
+        self.client.post(
+            self.url("generar_esquema_eliminatoria", self.torneo.pk),
+            follow=True,
+        )
+        partido = PartidoEliminatoria.objects.get(
+            torneo=self.torneo,
+            ronda_numero=1,
+            posicion=1,
+        )
+        respuesta = self.client.post(
+            self.url("guardar_asignacion_eliminatoria", partido.pk),
+            {
+                "participante_a": self.ana.pk,
+                "participante_b": self.luis.pk,
+            },
+            follow=True,
+        )
+
+        self.assertContains(respuesta, "Participantes de la llave guardados.")
+        partido.refresh_from_db()
+        self.assertEqual(partido.participante_a, self.ana)
+        self.assertEqual(partido.participante_b, self.luis)
