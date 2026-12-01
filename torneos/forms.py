@@ -1,8 +1,9 @@
 from django import forms
+from django.contrib.auth import get_user_model
 from django.db.models import Q
 
-from .models import Equipo
-from .servicios import participantes_validos
+from .models import Equipo, PartidoEliminatoria
+from .servicios import participantes_validos, posibles_clasificados
 
 CLASES = (
     "w-full rounded-lg border border-slate-300 bg-white px-4 py-3 "
@@ -119,3 +120,87 @@ class PartidoEquipoForm(forms.Form):
 
         for campo in self.fields.values():
             campo.widget.attrs.update({"class": CLASES})
+
+
+class PartidoEliminatoriaForm(forms.Form):
+    participante_a = forms.ModelChoiceField(
+        label="Participante A",
+        queryset=get_user_model().objects.none(),
+        required=False,
+        empty_label="Espacio vacío / descanso",
+    )
+    participante_b = forms.ModelChoiceField(
+        label="Participante B",
+        queryset=get_user_model().objects.none(),
+        required=False,
+        empty_label="Espacio vacío / descanso",
+    )
+    equipo_a = forms.ModelChoiceField(
+        label="Equipo A",
+        queryset=Equipo.objects.none(),
+        required=False,
+        empty_label="Espacio vacío / descanso",
+    )
+    equipo_b = forms.ModelChoiceField(
+        label="Equipo B",
+        queryset=Equipo.objects.none(),
+        required=False,
+        empty_label="Espacio vacío / descanso",
+    )
+
+    def __init__(self, *args, torneo, partido, **kwargs):
+        super().__init__(*args, **kwargs)
+        if partido.modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL:
+            self.fields.pop("equipo_a")
+            self.fields.pop("equipo_b")
+            candidatos = (
+                participantes_validos(torneo)
+                if partido.ronda_numero == 1
+                else get_user_model().objects.filter(
+                    pk__in=[
+                        competidor.pk
+                        for competidor in posibles_clasificados(partido)
+                    ]
+                )
+            )
+            self.fields["participante_a"].queryset = candidatos
+            self.fields["participante_b"].queryset = candidatos
+            for campo in ("participante_a", "participante_b"):
+                self.fields[campo].label_from_instance = _etiqueta
+        else:
+            self.fields.pop("participante_a")
+            self.fields.pop("participante_b")
+            candidatos = (
+                Equipo.objects.filter(torneo=torneo)
+                if partido.ronda_numero == 1
+                else Equipo.objects.filter(
+                    pk__in=[
+                        competidor.pk
+                        for competidor in posibles_clasificados(partido)
+                    ],
+                    torneo=torneo,
+                )
+            )
+            self.fields["equipo_a"].queryset = candidatos
+            self.fields["equipo_b"].queryset = candidatos
+            for campo in ("equipo_a", "equipo_b"):
+                self.fields[campo].label_from_instance = lambda equipo: equipo.nombre
+
+        if not self.is_bound:
+            if partido.modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL:
+                self.initial.setdefault("participante_a", partido.participante_a_id)
+                self.initial.setdefault("participante_b", partido.participante_b_id)
+            else:
+                self.initial.setdefault("equipo_a", partido.equipo_a_id)
+                self.initial.setdefault("equipo_b", partido.equipo_b_id)
+
+        for campo in self.fields.values():
+            campo.widget.attrs.update({"class": CLASES})
+
+    def clean(self):
+        datos = super().clean()
+        lado_a = datos.get("participante_a") or datos.get("equipo_a")
+        lado_b = datos.get("participante_b") or datos.get("equipo_b")
+        if lado_a and lado_b and lado_a.pk == lado_b.pk:
+            raise forms.ValidationError("No se puede enfrentar un participante consigo mismo.")
+        return datos

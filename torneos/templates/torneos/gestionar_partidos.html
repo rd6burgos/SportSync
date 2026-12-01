@@ -21,6 +21,10 @@
                     Estado del torneo: <strong>{{ torneo.get_estado_display }}</strong>
                     · Participantes con inscripción válida: <strong>{{ total_validos }}</strong>
                 </p>
+                <p class="mt-1 text-sm text-slate-600">
+                    Deporte: <strong>{{ torneo.deporte }}</strong>
+                    · Formato: <strong>{{ torneo.get_formato_torneo_display }}</strong>
+                </p>
             </div>
 
             <div class="flex flex-col items-end gap-2 text-sm font-semibold">
@@ -34,6 +38,7 @@
             </div>
         </div>
 
+        {% if es_liga_individual %}
         <!-- Programar un partido -->
         {% if puede_programar %}
             <div class="mb-8 rounded-xl bg-slate-50 p-5">
@@ -177,14 +182,21 @@
         {% empty %}
             <p class="rounded-lg bg-slate-100 p-5 text-slate-600">Todavía no hay partidos programados.</p>
         {% endfor %}
+        {% endif %}
 
+        {% if es_equipos %}
         <section class="mt-10 border-t border-slate-200 pt-8">
-            <h2 class="text-2xl font-bold">Formato por equipos</h2>
+            <h2 class="text-2xl font-bold">Equipos del torneo</h2>
             <p class="mt-2 text-sm text-slate-600">
                 Asigna participantes inscritos a equipos. Un participante solo puede pertenecer a un equipo de este torneo.
             </p>
+            {% if formato_torneo == "eliminatoria_equipos" and rondas_eliminatoria %}
+                <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                    Los equipos quedaron bloqueados al generar la llave para conservar sus cupos.
+                </p>
+            {% endif %}
 
-            {% if puede_programar %}
+            {% if puede_editar_equipos %}
                 <div class="mt-5 rounded-xl bg-slate-50 p-5">
                     <h3 class="text-lg font-semibold">Crear un equipo</h3>
                     <form method="post" action="{% url 'torneos:guardar_equipo' torneo.pk %}" class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -218,7 +230,7 @@
                             <li class="text-sm text-slate-500">Sin integrantes.</li>
                         {% endfor %}
                     </ul>
-                    {% if puede_programar %}
+                    {% if puede_editar_equipos %}
                         <details class="mt-4" {% if elemento.equipo.pk == editar_equipo_id %}open{% endif %}>
                             <summary class="cursor-pointer font-semibold text-blue-700">Editar equipo e integrantes</summary>
                             <form method="post" action="{% url 'torneos:guardar_equipo' torneo.pk %}" class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -245,7 +257,9 @@
                 <p class="mt-3 rounded-lg bg-slate-100 p-4 text-slate-600">Todavía no hay equipos en este torneo.</p>
             {% endfor %}
         </section>
+        {% endif %}
 
+        {% if es_liga_equipos %}
         <section class="mt-10 border-t border-slate-200 pt-8">
             <h2 class="text-2xl font-bold">Partidos entre equipos</h2>
             {% if puede_programar %}
@@ -316,6 +330,112 @@
                 <p class="mt-3 rounded-lg bg-slate-100 p-4 text-slate-600">Todavía no hay partidos entre equipos.</p>
             {% endfor %}
         </section>
+        {% endif %}
+
+        {% if es_eliminatoria %}
+            <section class="mt-10 border-t border-slate-200 pt-8">
+                <h2 class="text-2xl font-bold">Esquema de eliminatorias</h2>
+                <p class="mt-2 text-sm text-slate-600">
+                    Asigna manualmente los participantes a cada ronda. Los espacios vacíos
+                    pueden servir como descansos; coloca al ganador en la ronda siguiente
+                    cuando el resultado esté definido.
+                </p>
+
+                {% if not rondas_eliminatoria %}
+                    {% if puede_programar %}
+                        <form method="post" action="{% url 'torneos:generar_esquema_eliminatoria' torneo.pk %}" class="mt-5">
+                            {% csrf_token %}
+                            <button type="submit"
+                                    class="rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800">
+                                Generar esquema
+                            </button>
+                        </form>
+                    {% else %}
+                        <p class="mt-4 rounded-lg bg-slate-100 p-4 text-slate-600">
+                            El esquema estará disponible cuando se cierren las inscripciones.
+                        </p>
+                    {% endif %}
+                {% else %}
+                    <div class="mt-5 grid auto-cols-[minmax(18rem,1fr)] grid-flow-col gap-5 overflow-x-auto pb-4">
+                        {% for ronda in rondas_eliminatoria %}
+                            <section class="min-w-72 rounded-xl bg-slate-50 p-4">
+                                <h3 class="text-lg font-bold">{{ ronda.nombre }}</h3>
+                                {% for partido in ronda.partidos %}
+                                    <article class="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+                                        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                            Encuentro {{ partido.posicion }}
+                                        </p>
+
+                                        {% if puede_programar and partido.estado != "jugado" %}
+                                            <form method="post"
+                                                  action="{% url 'torneos:guardar_asignacion_eliminatoria' partido.pk %}"
+                                                  class="mt-3 space-y-3">
+                                                {% csrf_token %}
+                                                {% for campo in partido.form %}
+                                                    <div>
+                                                        <label for="{{ campo.id_for_label }}" class="mb-1 block text-xs font-semibold">{{ campo.label }}</label>
+                                                        {{ campo }}
+                                                        {% for error in campo.errors %}
+                                                            <p class="mt-1 text-xs text-red-700">{{ error }}</p>
+                                                        {% endfor %}
+                                                    </div>
+                                                {% endfor %}
+                                                <button type="submit"
+                                                        class="rounded-lg border border-blue-700 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+                                                    Guardar participantes
+                                                </button>
+                                            </form>
+                                        {% else %}
+                                            <div class="mt-3 space-y-2 text-sm font-semibold">
+                                                <p>{{ partido.competidor_a_nombre|default:"Espacio libre" }}</p>
+                                                <p>{{ partido.competidor_b_nombre|default:"Espacio libre" }}</p>
+                                            </div>
+                                        {% endif %}
+
+                                        {% if partido.estado == "jugado" %}
+                                            <p class="mt-3 text-xl font-bold">
+                                                {{ partido.marcador_a }} - {{ partido.marcador_b }}
+                                            </p>
+                                            <p class="mt-1 text-sm text-green-800">
+                                                Ganador: {{ partido.ganador_nombre }}
+                                            </p>
+                                        {% elif partido.competidor_a and not partido.competidor_b %}
+                                            <p class="mt-3 text-sm text-amber-800">Pasa con descanso: {{ partido.competidor_a_nombre }}</p>
+                                        {% elif partido.competidor_b and not partido.competidor_a %}
+                                            <p class="mt-3 text-sm text-amber-800">Pasa con descanso: {{ partido.competidor_b_nombre }}</p>
+                                        {% endif %}
+
+                                        {% if puede_registrar and partido.competidor_a and partido.competidor_b %}
+                                            <form method="post"
+                                                  action="{% url 'torneos:registrar_resultado_eliminatoria' partido.pk %}"
+                                                  class="mt-4 flex flex-wrap items-end gap-2">
+                                                {% csrf_token %}
+                                                <div>
+                                                    <label for="eliminatoria-a-{{ partido.pk }}" class="block text-xs font-semibold">{{ partido.competidor_a_nombre }}</label>
+                                                    <input id="eliminatoria-a-{{ partido.pk }}" type="number" name="marcador_a" min="0" max="999" required
+                                                           value="{{ partido.marcador_a|default_if_none:'' }}"
+                                                           class="w-20 rounded-lg border border-slate-300 px-2 py-2">
+                                                </div>
+                                                <div>
+                                                    <label for="eliminatoria-b-{{ partido.pk }}" class="block text-xs font-semibold">{{ partido.competidor_b_nombre }}</label>
+                                                    <input id="eliminatoria-b-{{ partido.pk }}" type="number" name="marcador_b" min="0" max="999" required
+                                                           value="{{ partido.marcador_b|default_if_none:'' }}"
+                                                           class="w-20 rounded-lg border border-slate-300 px-2 py-2">
+                                                </div>
+                                                <button type="submit"
+                                                        class="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">
+                                                    Guardar resultado
+                                                </button>
+                                            </form>
+                                        {% endif %}
+                                    </article>
+                                {% endfor %}
+                            </section>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </section>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

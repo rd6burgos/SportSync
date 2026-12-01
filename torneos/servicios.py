@@ -7,7 +7,7 @@ from django.utils import timezone
 from actividades.models import Actividad
 from inscripciones.models import Inscripcion, Pago
 
-from .models import Equipo, Partido, PartidoEquipo
+from .models import Equipo, Partido, PartidoEliminatoria, PartidoEquipo
 
 
 # Se programan partidos cuando la lista de participantes ya está definida.
@@ -253,6 +253,13 @@ def guardar_equipo(torneo_id, organizador, nombre, integrantes, equipo_id=None):
                 "Solo se pueden gestionar equipos cuando las inscripciones "
                 "están cerradas o el torneo está en curso."
             )
+        if (
+            torneo.formato_torneo == Actividad.FormatoTorneo.ELIMINATORIA_EQUIPOS
+            and PartidoEliminatoria.objects.filter(torneo=torneo).exists()
+        ):
+            raise ValidationError(
+                "No se pueden modificar equipos después de generar la llave."
+            )
 
         equipo = None
         if equipo_id is not None:
@@ -424,35 +431,71 @@ def cancelar_partido_equipo(partido_id, usuario):
 
 
 def tabla_posiciones_equipos(torneo):
-    """Calcula la tabla ordenada por victorias, diferencia y goles a favor."""
+    """Calcula una tabla de liga genérica a partir de los marcadores."""
     equipos = list(Equipo.objects.filter(torneo=torneo).order_by("nombre", "pk"))
-    filas = {
-        equipo.pk: {
-            "equipo": equipo,
-            "jugados": 0,
-            "ganados": 0,
-            "empatados": 0,
-            "perdidos": 0,
-            "goles_favor": 0,
-            "goles_contra": 0,
-            "diferencia_goles": 0,
-        }
-        for equipo in equipos
-    }
-
     partidos = PartidoEquipo.objects.filter(
         torneo=torneo,
         estado=PartidoEquipo.Estado.JUGADO,
     ).select_related("equipo_a", "equipo_b")
+    filas = _calcular_tabla(
+        equipos,
+        partidos,
+        "equipo_a",
+        "equipo_b",
+        "equipo",
+    )
+    for fila in filas:
+        fila["goles_favor"] = fila["marcador_favor"]
+        fila["goles_contra"] = fila["marcador_contra"]
+        fila["diferencia_goles"] = fila["diferencia"]
+    return filas
+
+
+def tabla_posiciones_individuales(torneo):
+    """Calcula una tabla individual con victorias y marcadores genéricos."""
+    participantes = list(participantes_validos(torneo))
+    partidos = Partido.objects.filter(
+        torneo=torneo,
+        estado=Partido.Estado.JUGADO,
+    ).select_related("participante_a", "participante_b")
+    return _calcular_tabla(
+        participantes,
+        partidos,
+        "participante_a",
+        "participante_b",
+        "participante",
+    )
+
+
+def _calcular_tabla(competidores, partidos, lado_a, lado_b, llave):
+    filas = {
+        competidor.pk: {
+            llave: competidor,
+            "jugados": 0,
+            "ganados": 0,
+            "empatados": 0,
+            "perdidos": 0,
+            "marcador_favor": 0,
+            "marcador_contra": 0,
+            "diferencia": 0,
+        }
+        for competidor in competidores
+    }
+
     for partido in partidos:
-        fila_a = filas[partido.equipo_a_id]
-        fila_b = filas[partido.equipo_b_id]
+        competidor_a = getattr(partido, f"{lado_a}_id")
+        competidor_b = getattr(partido, f"{lado_b}_id")
+        fila_a = filas.get(competidor_a)
+        fila_b = filas.get(competidor_b)
+        if fila_a is None or fila_b is None:
+            continue
+
         fila_a["jugados"] += 1
         fila_b["jugados"] += 1
-        fila_a["goles_favor"] += partido.marcador_a
-        fila_a["goles_contra"] += partido.marcador_b
-        fila_b["goles_favor"] += partido.marcador_b
-        fila_b["goles_contra"] += partido.marcador_a
+        fila_a["marcador_favor"] += partido.marcador_a
+        fila_a["marcador_contra"] += partido.marcador_b
+        fila_b["marcador_favor"] += partido.marcador_b
+        fila_b["marcador_contra"] += partido.marcador_a
 
         if partido.marcador_a > partido.marcador_b:
             fila_a["ganados"] += 1
@@ -464,17 +507,300 @@ def tabla_posiciones_equipos(torneo):
             fila_a["empatados"] += 1
             fila_b["empatados"] += 1
 
-    resultado = list(filas.values())
-    for fila in resultado:
-        fila["diferencia_goles"] = fila["goles_favor"] - fila["goles_contra"]
+    for fila in filas.values():
+        fila["diferencia"] = fila["marcador_favor"] - fila["marcador_contra"]
+
+    def nombre(competidor):
+        return getattr(competidor, "nombre", None) or competidor.nombre_publico()
 
     return sorted(
-        resultado,
+        filas.values(),
         key=lambda fila: (
             -fila["ganados"],
-            -fila["diferencia_goles"],
-            -fila["goles_favor"],
-            fila["equipo"].nombre.casefold(),
-            fila["equipo"].pk,
+            -fila["diferencia"],
+            -fila["marcador_favor"],
+            nombre(fila[llave]).casefold(),
+            fila[llave].pk,
         ),
     )
+
+
+def etiqueta_marcador(deporte):
+    """Devuelve el nombre habitual del marcador para el deporte indicado."""
+    deporte = (deporte or "").strip().casefold()
+    if deporte in {"fútbol", "futbol", "fútbol sala", "futsal"}:
+        return "Goles"
+    if deporte in {"béisbol", "beisbol"}:
+        return "Carreras"
+    if deporte in {
+        "voleibol",
+        "tenis",
+        "tenis de mesa",
+        "ping pong",
+        "bádminton",
+        "badminton",
+    }:
+        return "Sets"
+    if deporte in {"baloncesto", "rugby"}:
+        return "Puntos"
+    return "Marcador"
+
+
+def crear_esquema_eliminatoria(torneo_id, organizador):
+    """Genera los espacios de una llave, dejando la asignación al organizador."""
+    with transaction.atomic():
+        torneo = _bloquear_torneo(torneo_id, organizador)
+        modalidad = _modalidad_eliminatoria(torneo)
+        if torneo.estado not in ESTADOS_PARA_PROGRAMAR:
+            raise ValidationError(
+                "Solo se puede generar la llave con las inscripciones cerradas "
+                "o con el torneo en curso."
+            )
+        if PartidoEliminatoria.objects.filter(torneo=torneo).exists():
+            raise ValidationError("La llave de este torneo ya fue generada.")
+
+        if modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL:
+            cantidad = participantes_validos(torneo).count()
+        else:
+            participantes = inscripciones_validas(torneo).values(
+                "participante_id"
+            )
+            cantidad = (
+                Equipo.objects.filter(torneo=torneo, integrantes__in=participantes)
+                .distinct()
+                .count()
+            )
+        if cantidad < 2:
+            raise ValidationError(
+                "Se necesitan al menos dos participantes o equipos válidos."
+            )
+
+        tamano_llave = 1
+        while tamano_llave < cantidad:
+            tamano_llave *= 2
+
+        partidos = []
+        ronda = 1
+        partidos_en_ronda = tamano_llave // 2
+        while partidos_en_ronda:
+            partidos.extend(
+                PartidoEliminatoria(
+                    torneo=torneo,
+                    modalidad=modalidad,
+                    ronda_numero=ronda,
+                    posicion=posicion,
+                )
+                for posicion in range(1, partidos_en_ronda + 1)
+            )
+            ronda += 1
+            partidos_en_ronda //= 2
+
+        return PartidoEliminatoria.objects.bulk_create(partidos)
+
+
+def _modalidad_eliminatoria(torneo):
+    if torneo.formato_torneo == Actividad.FormatoTorneo.ELIMINATORIA_INDIVIDUAL:
+        return PartidoEliminatoria.Modalidad.INDIVIDUAL
+    if torneo.formato_torneo == Actividad.FormatoTorneo.ELIMINATORIA_EQUIPOS:
+        return PartidoEliminatoria.Modalidad.EQUIPOS
+    raise ValidationError("Este torneo no tiene formato de eliminatorias.")
+
+
+def posibles_clasificados(partido):
+    ronda_anterior = partido.ronda_numero - 1
+    if ronda_anterior < 1:
+        return []
+    anteriores = PartidoEliminatoria.objects.filter(
+        torneo=partido.torneo,
+        ronda_numero=ronda_anterior,
+    ).select_related(
+        "participante_a",
+        "participante_b",
+        "equipo_a",
+        "equipo_b",
+    )
+    return [ganador for ganador in (anterior.ganador for anterior in anteriores) if ganador]
+
+
+def guardar_asignacion_eliminatoria(partido_id, organizador, competidor_a, competidor_b):
+    """Guarda manualmente los participantes de un espacio de la llave."""
+    with transaction.atomic():
+        torneo_id = PartidoEliminatoria.objects.values_list(
+            "torneo_id", flat=True
+        ).get(pk=partido_id)
+        torneo = _bloquear_torneo(torneo_id, organizador)
+        partido = PartidoEliminatoria.objects.select_for_update().get(pk=partido_id)
+        modalidad = _modalidad_eliminatoria(torneo)
+
+        if torneo.estado not in ESTADOS_PARA_PROGRAMAR:
+            raise ValidationError(
+                "No se pueden cambiar los participantes cuando el torneo ya finalizó."
+            )
+        if partido.estado == PartidoEliminatoria.Estado.JUGADO:
+            raise ValidationError(
+                "No se pueden cambiar los participantes de un partido ya jugado."
+            )
+        if partido.modalidad != modalidad:
+            raise ValidationError("La modalidad de la llave no coincide con el torneo.")
+        if competidor_a and competidor_b and competidor_a.pk == competidor_b.pk:
+            raise ValidationError("Un participante no puede enfrentarse a sí mismo.")
+
+        competidores = [competidor for competidor in (competidor_a, competidor_b) if competidor]
+        for competidor in competidores:
+            if modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL:
+                if not isinstance(competidor, get_user_model()):
+                    raise ValidationError("La llave individual requiere participantes.")
+                _exigir_participante_valido(torneo, competidor)
+            else:
+                if not isinstance(competidor, Equipo):
+                    raise ValidationError("La llave por equipos requiere equipos.")
+                if competidor.torneo_id != torneo.pk:
+                    raise ValidationError("El equipo debe pertenecer a este torneo.")
+                _exigir_equipo_valido(torneo, competidor)
+
+        if partido.ronda_numero > 1:
+            clasificados = {competidor.pk for competidor in posibles_clasificados(partido)}
+            if any(competidor.pk not in clasificados for competidor in competidores):
+                raise ValidationError(
+                    "Solo puedes colocar en esta ronda a ganadores o participantes "
+                    "que avanzaron con descanso desde la ronda anterior."
+                )
+
+        campo_a, campo_b = (
+            ("participante_a", "participante_b")
+            if modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL
+            else ("equipo_a", "equipo_b")
+        )
+        for competidor in competidores:
+            repetido = PartidoEliminatoria.objects.filter(
+                torneo=torneo,
+                ronda_numero=partido.ronda_numero,
+            ).exclude(pk=partido.pk).filter(
+                Q(**{campo_a: competidor.pk})
+                | Q(**{campo_b: competidor.pk})
+            ).exists()
+            if repetido:
+                raise ValidationError(
+                    "Cada participante o equipo solo puede ocupar un espacio por ronda."
+                )
+
+        setattr(partido, campo_a, competidor_a)
+        setattr(partido, campo_b, competidor_b)
+        partido.save(update_fields=[campo_a, campo_b])
+        return partido
+
+
+def registrar_resultado_eliminatoria(partido_id, marcador_a, marcador_b, usuario):
+    """Registra un resultado de eliminatoria, que siempre debe tener ganador."""
+    with transaction.atomic():
+        torneo_id = PartidoEliminatoria.objects.values_list(
+            "torneo_id", flat=True
+        ).get(pk=partido_id)
+        torneo = _bloquear_torneo(torneo_id, usuario)
+        partido = (
+            PartidoEliminatoria.objects.select_for_update()
+            .select_related(
+                "participante_a",
+                "participante_b",
+                "equipo_a",
+                "equipo_b",
+            )
+            .get(pk=partido_id)
+        )
+
+        if torneo.estado != Actividad.Estado.EN_CURSO:
+            raise ValidationError(
+                "Los resultados solo se registran mientras el torneo está en curso."
+            )
+        if not partido.competidor_a or not partido.competidor_b:
+            raise ValidationError(
+                "Asigna dos participantes o equipos antes de registrar el resultado."
+            )
+        modalidad = _modalidad_eliminatoria(torneo)
+        if partido.modalidad != modalidad:
+            raise ValidationError("La modalidad de la llave no coincide con el torneo.")
+        for marcador in (marcador_a, marcador_b):
+            if isinstance(marcador, bool) or not isinstance(marcador, int):
+                raise ValidationError("Los marcadores deben ser números enteros.")
+            if not 0 <= marcador <= MARCADOR_MAXIMO:
+                raise ValidationError(
+                    f"Cada marcador debe estar entre 0 y {MARCADOR_MAXIMO}."
+                )
+        if marcador_a == marcador_b:
+            raise ValidationError(
+                "Una eliminatoria no puede terminar empatada; registra un marcador "
+                "que determine al ganador."
+            )
+
+        if modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL:
+            _exigir_participante_valido(torneo, partido.participante_a)
+            _exigir_participante_valido(torneo, partido.participante_b)
+        else:
+            _exigir_equipo_valido(torneo, partido.equipo_a)
+            _exigir_equipo_valido(torneo, partido.equipo_b)
+
+        ganador_anterior = partido.ganador
+        ganador_nuevo = (
+            partido.competidor_a
+            if marcador_a > marcador_b
+            else partido.competidor_b
+        )
+        if ganador_anterior and ganador_anterior.pk != ganador_nuevo.pk:
+            campo_a, campo_b = (
+                ("participante_a", "participante_b")
+                if modalidad == PartidoEliminatoria.Modalidad.INDIVIDUAL
+                else ("equipo_a", "equipo_b")
+            )
+            asignado = PartidoEliminatoria.objects.filter(
+                torneo=torneo,
+                ronda_numero=partido.ronda_numero + 1,
+            ).filter(
+                Q(**{campo_a: ganador_anterior.pk})
+                | Q(**{campo_b: ganador_anterior.pk})
+            ).exists()
+            if asignado:
+                raise ValidationError(
+                    "Quita al ganador anterior de la siguiente ronda antes de "
+                    "corregir este resultado."
+                )
+
+        partido.marcador_a = marcador_a
+        partido.marcador_b = marcador_b
+        partido.estado = PartidoEliminatoria.Estado.JUGADO
+        partido.resultado_registrado_por = usuario
+        partido.fecha_resultado = timezone.now()
+        partido.save()
+        return partido
+
+
+def esquema_eliminatoria(torneo):
+    partidos = list(
+        torneo.partidos_eliminatoria.select_related(
+            "participante_a",
+            "participante_b",
+            "equipo_a",
+            "equipo_b",
+            "resultado_registrado_por",
+        )
+    )
+    if not partidos:
+        return []
+
+    total_rondas = max(partido.ronda_numero for partido in partidos)
+    rondas = {}
+    etiquetas = {
+        2: "Final",
+        4: "Semifinal",
+        8: "Cuartos de final",
+        16: "Octavos de final",
+        32: "Dieciseisavos de final",
+        64: "Treintaidosavos de final",
+    }
+    for partido in partidos:
+        tamano = 2 ** (total_rondas - partido.ronda_numero + 1)
+        partido.nombre_ronda = etiquetas.get(tamano, f"Ronda de {tamano}")
+        rondas.setdefault(
+            partido.ronda_numero,
+            {"numero": partido.ronda_numero, "nombre": partido.nombre_ronda, "partidos": []},
+        )["partidos"].append(partido)
+    return list(rondas.values())

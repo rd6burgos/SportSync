@@ -13,7 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from inscripciones.models import Asistencia, Inscripcion
-from torneos.models import Partido, PartidoEquipo
+from torneos.models import Partido, PartidoEliminatoria, PartidoEquipo
 from usuarios.decorators import roles_permitidos
 from usuarios.models import Usuario
 
@@ -196,6 +196,15 @@ def descargar_reporte_pdf(request, actividad_id):
             PartidoEquipo.objects.filter(torneo=actividad)
             .select_related("equipo_a", "equipo_b")
         )
+        partidos_eliminatoria = list(
+            PartidoEliminatoria.objects.filter(torneo=actividad)
+            .select_related(
+                "participante_a",
+                "participante_b",
+                "equipo_a",
+                "equipo_b",
+            )
+        )
         filas_partidos = [[
             _parrafo(texto, estilo_encabezado)
             for texto in ("Modalidad", "Ronda", "Participantes / equipos", "Marcador", "Estado", "Fecha")
@@ -230,6 +239,29 @@ def descargar_reporte_pdf(request, actividad_id):
                 marcador,
                 partido.get_estado_display(),
                 _fecha_local(partido.fecha_hora),
+            )
+            filas_partidos.append([_parrafo(valor, estilo_celda) for valor in datos])
+
+        for partido in partidos_eliminatoria:
+            marcador = (
+                f"{partido.marcador_a} - {partido.marcador_b}"
+                if partido.marcador_a is not None
+                else "Pendiente"
+            )
+            participante_a = partido.competidor_a_nombre or "Libre"
+            participante_b = partido.competidor_b_nombre or "Libre"
+            estado = (
+                "Descanso"
+                if partido.ganador and partido.estado != PartidoEliminatoria.Estado.JUGADO
+                else partido.get_estado_display()
+            )
+            datos = (
+                f"Eliminatoria {partido.get_modalidad_display().lower()}",
+                f"Ronda {partido.ronda_numero}",
+                f"{participante_a} vs {participante_b}",
+                marcador,
+                estado,
+                "-",
             )
             filas_partidos.append([_parrafo(valor, estilo_celda) for valor in datos])
 

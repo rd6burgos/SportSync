@@ -108,6 +108,7 @@ def editar_actividad(request, actividad_id):
                 "nombre",
                 "descripcion",
                 "tipo",
+                "formato_torneo",
                 "deporte",
                 "ubicacion",
                 "fecha_inicio",
