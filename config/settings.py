@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'actividades',
     'inscripciones',
     'torneos',
+    'mensajeria',
 ]
 
 
