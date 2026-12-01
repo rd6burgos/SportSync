@@ -303,32 +303,6 @@ def escanear_qr(request, actividad_id):
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @login_required
 @roles_permitidos(Usuario.Rol.ORGANIZADOR)
 @require_POST
@@ -418,6 +392,30 @@ def validar_qr(request, actividad_id):
             **_resumen_asistencia(actividad),
         }
     )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 # --- Panel de pagos del organizador (CR-12) ---------------------------------
