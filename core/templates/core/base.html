@@ -8,6 +8,107 @@
 
     <!-- Tailwind para desarrollo local -->
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        :root,
+        :root[data-app-theme="oceano"] {
+            --app-primary: #0086b5;
+            --app-primary-dark: #00658a;
+            --app-primary-rgb: 0, 134, 181;
+        }
+
+        :root[data-app-theme="bosque"] {
+            --app-primary: #16875d;
+            --app-primary-dark: #116344;
+            --app-primary-rgb: 22, 135, 93;
+        }
+
+        :root[data-app-theme="coral"] {
+            --app-primary: #c04455;
+            --app-primary-dark: #8f2e3c;
+            --app-primary-rgb: 192, 68, 85;
+        }
+
+        :root[data-app-theme="violeta"] {
+            --app-primary: #7651a8;
+            --app-primary-dark: #55387b;
+            --app-primary-rgb: 118, 81, 168;
+        }
+
+        :root[data-app-theme="ambar"] {
+            --app-primary: #c06b25;
+            --app-primary-dark: #864818;
+            --app-primary-rgb: 192, 107, 37;
+        }
+
+        :root[data-app-theme="grafito"] {
+            --app-primary: #465569;
+            --app-primary-dark: #303d4e;
+            --app-primary-rgb: 70, 85, 105;
+        }
+
+        body {
+            background-color: var(--app-primary) !important;
+        }
+
+        [class~="bg-[#0086b5]"]:not([data-theme-choice]) {
+            background-color: var(--app-primary) !important;
+        }
+
+        [class~="bg-[#0077a3]"] {
+            background-color: var(--app-primary-dark) !important;
+        }
+
+        [class~="bg-[#007da8]/35"] {
+            background-color: rgba(var(--app-primary-rgb), 0.35) !important;
+        }
+
+        [class~="text-[#00658a]"],
+        [class~="text-[#0086b5]"],
+        [class~="text-cyan-700"],
+        [class~="text-cyan-800"] {
+            color: var(--app-primary-dark) !important;
+        }
+
+        [class~="bg-cyan-700"] {
+            background-color: var(--app-primary-dark) !important;
+        }
+
+        [class~="hover:bg-cyan-800"]:hover {
+            background-color: var(--app-primary) !important;
+        }
+
+        [class~="focus:border-[#0086b5]"]:focus {
+            border-color: var(--app-primary) !important;
+        }
+
+        [class~="border-cyan-100"] {
+            border-color: rgba(var(--app-primary-rgb), 0.22) !important;
+        }
+
+        [class~="bg-cyan-50"],
+        [class~="bg-cyan-100"],
+        [class~="bg-cyan-200"] {
+            background-color: color-mix(in srgb, var(--app-primary) 10%, white) !important;
+        }
+
+        [data-theme-choice][aria-pressed="true"] {
+            outline: 3px solid var(--app-primary-dark);
+            outline-offset: 3px;
+        }
+    </style>
+    <script>
+        (() => {
+            const temasDisponibles = ["oceano", "bosque", "coral", "violeta", "ambar", "grafito"];
+            try {
+                const temaGuardado = localStorage.getItem("sportsync-interfaz-theme");
+                if (temasDisponibles.includes(temaGuardado)) {
+                    document.documentElement.dataset.appTheme = temaGuardado;
+                }
+            } catch (error) {
+                console.warn("No se pudo cargar el tema guardado de SportSync.", error);
+            }
+        })();
+    </script>
 </head>
 
 <body class="flex min-h-screen flex-col bg-[#0086b5] font-sans text-white">
@@ -131,5 +232,34 @@
         </div>
     </footer>
 
+    <script>
+        (() => {
+            const opciones = Array.from(document.querySelectorAll("[data-theme-choice]"));
+            const estado = document.querySelector("[data-theme-status]");
+            const clave = "sportsync-interfaz-theme";
+            const actualizarSeleccion = () => {
+                const temaActual = document.documentElement.dataset.appTheme || "oceano";
+                opciones.forEach((opcion) => {
+                    opcion.setAttribute("aria-pressed", String(opcion.dataset.theme === temaActual));
+                });
+            };
+
+            actualizarSeleccion();
+            opciones.forEach((opcion) => {
+                opcion.addEventListener("click", () => {
+                    const tema = opcion.dataset.theme;
+                    document.documentElement.dataset.appTheme = tema;
+                    actualizarSeleccion();
+                    try {
+                        localStorage.setItem(clave, tema);
+                        estado.textContent = `Tema ${opcion.dataset.themeName} aplicado y guardado en este navegador.`;
+                    } catch (error) {
+                        estado.textContent = "El tema se aplicó, pero el navegador no permitió guardarlo.";
+                        console.warn("No se pudo guardar el tema de SportSync.", error);
+                    }
+                });
+            });
+        })();
+    </script>
 </body>
 </html>
