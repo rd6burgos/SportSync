@@ -153,6 +153,28 @@ def detalle_inscripcion(request, inscripcion_id):
     )
 
 
+@login_required
+@require_safe
+def comprobante_pago(request, inscripcion_id):
+    pago = get_object_or_404(
+        Pago.objects.select_related(
+            "inscripcion__actividad",
+            "inscripcion__participante",
+        ),
+        inscripcion_id=inscripcion_id,
+        inscripcion__participante=request.user,
+    )
+
+    return render(
+        request,
+        "inscripciones/comprobante.html",
+        {
+            "inscripcion": pago.inscripcion,
+            "pago": pago,
+        },
+    )
+
+
 
 
 
