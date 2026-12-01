@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from actividades.models import Actividad
 
-from .models import Inscripcion, Notificacion
+from .models import Inscripcion, Notificacion, Pago
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ def enviar_notificacion(notificacion_id):
 
 
 
-def registrar_notificacion(destinatario, actividad, tipo):
+def registrar_notificacion(destinatario, actividad, tipo, texto_adicional=""):
     """
     Guarda la notificación y programa su envío para DESPUÉS de que la
     transacción actual termine bien. Si la operación que la originó se
@@ -142,6 +142,9 @@ def registrar_notificacion(destinatario, actividad, tipo):
 
     if actividad.costo > 0 and tipo in TEXTOS_CON_COSTO:
         texto = TEXTOS_CON_COSTO[tipo].format(monto=f"{actividad.costo:.2f}")
+
+    if texto_adicional:
+        texto = f"{texto}\n\n{texto_adicional}"
 
     notificacion = Notificacion.objects.create(
         destinatario=destinatario,
@@ -159,6 +162,40 @@ def registrar_notificacion(destinatario, actividad, tipo):
 
     transaction.on_commit(lambda: enviar_notificacion(notificacion.pk))
     return notificacion
+
+
+def _mensaje_pago_cancelado(inscripcion):
+    pago = inscripcion.pago_actual
+    if pago is None:
+        return ""
+
+    monto = f"${pago.monto:.2f}"
+    if (
+        pago.metodo == Pago.Metodo.PAYPAL
+        and pago.estado == Pago.Estado.CANCELADO
+    ):
+        return (
+            f"PayPal aceptó la solicitud de devolución de {monto}. "
+            "El abono puede tardar en aparecer en tu cuenta."
+        )
+
+    if (
+        pago.metodo == Pago.Metodo.PAYPAL
+        and pago.estado == Pago.Estado.APROBADO
+    ):
+        return (
+            f"No se pudo completar automáticamente la devolución de {monto}. "
+            "El pago sigue aprobado; comunícate con el organizador para "
+            "coordinar la devolución."
+        )
+
+    if pago.estado == Pago.Estado.APROBADO:
+        return (
+            f"Tu pago de {monto} fue aprobado en persona. La devolución "
+            "requiere coordinación manual; comunícate con el organizador."
+        )
+
+    return ""
 
 
 # --- Eventos del sistema ---------------------------------------------------
@@ -217,11 +254,21 @@ def notificar_cambio_estado(actividad):
         actividad.inscripciones.exclude(estado=Inscripcion.Estado.CANCELADA)
         .filter(participante__is_active=True)
         .exclude(participante__email="")
-        .select_related("participante")
+        .select_related("participante", "pago")
     )
 
     with transaction.atomic():
         for inscripcion in inscripciones:
-            registrar_notificacion(inscripcion.participante, actividad, tipo)
+            texto_adicional = (
+                _mensaje_pago_cancelado(inscripcion)
+                if tipo == Notificacion.Tipo.ACTIVIDAD_CANCELADA
+                else ""
+            )
+            registrar_notificacion(
+                inscripcion.participante,
+                actividad,
+                tipo,
+                texto_adicional=texto_adicional,
+            )
 
     return len(inscripciones)
