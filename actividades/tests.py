@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from inscripciones.models import Inscripcion
+from mensajeria.models import ResenaOrganizador
 from usuarios.models import Usuario
 
 from .forms import ActividadForm
@@ -136,6 +137,26 @@ class DetalleActividadHistoricaTests(TestCase):
         self.assertContains(respuesta, reverse("actividades:mis_actividades"))
         self.assertNotContains(respuesta, "Gestionar pagos")
         self.assertNotContains(respuesta, "Escanear QR")
+
+    def test_detalle_publico_muestra_promedio_de_resenas_del_organizador(self):
+        administrador = Usuario.objects.create_user(
+            "administrador-resenas@example.com",
+            "clave-segura-123",
+            rol=Usuario.Rol.ADMINISTRADOR,
+        )
+        ResenaOrganizador.objects.create(
+            organizador=self.organizador,
+            administrador=administrador,
+            estrellas=5,
+        )
+        self.actividad.estado = Actividad.Estado.PUBLICADA
+        self.actividad.save(update_fields=["estado"])
+        self.client.force_login(self.participante)
+
+        respuesta = self.client.get(self.detalle_url())
+
+        self.assertContains(respuesta, "Calificación del organizador")
+        self.assertContains(respuesta, "★ 5,0/5")
 
     def test_participante_confirmado_puede_ver_detalle_finalizado(self):
         self.actividad.estado = Actividad.Estado.FINALIZADA

@@ -79,6 +79,18 @@
             </div>
 
             <div>
+                <dt class="font-bold">Calificación del organizador</dt>
+                <dd class="mt-1">
+                    {% if cantidad_resenas %}
+                        <span class="font-semibold text-amber-700">★ {{ promedio_resenas|floatformat:1 }}/5</span>
+                        <span class="text-sm text-slate-600">({{ cantidad_resenas }} reseña{{ cantidad_resenas|pluralize:"s" }})</span>
+                    {% else %}
+                        <span class="text-slate-600">Sin calificaciones todavía</span>
+                    {% endif %}
+                </dd>
+            </div>
+
+            <div>
                 <dt class="font-bold">Cupos disponibles</dt>
                 <dd class="mt-1 {% if disponibles == 0 %}font-semibold text-red-700{% endif %}">
                     {{ disponibles }}/{{ actividad.cupo_maximo }}
