@@ -167,6 +167,12 @@ class NotificacionesTests(TestCase):
         pago.refresh_from_db()
         self.assertEqual(pago.estado, Pago.Estado.CANCELADO)
         self.assertContains(respuesta, "PayPal aceptó el reembolso de 1 pago(s)")
+        self.assertEqual(self.destinatarios(), ["ana@example.com"])
+        self.assertIn(
+            "PayPal aceptó la solicitud de devolución",
+            mail.outbox[0].body,
+        )
+        self.assertIn("puede tardar", mail.outbox[0].body)
 
     def test_fallo_de_reembolso_se_informa_y_no_cancela_el_pago(self):
         actividad = self.actividad()
@@ -191,6 +197,30 @@ class NotificacionesTests(TestCase):
         self.assertEqual(pago.estado, Pago.Estado.APROBADO)
         self.assertContains(respuesta, "No se pudo reembolsar el pago de Ana")
         self.assertContains(respuesta, "PayPal no está disponible.")
+        self.assertIn(
+            "No se pudo completar automáticamente la devolución",
+            mail.outbox[0].body,
+        )
+        self.assertIn("comunícate con el organizador", mail.outbox[0].body)
+
+    def test_pago_presencial_aprobado_avisa_que_la_devolucion_es_manual(self):
+        actividad = self.actividad()
+        inscripcion = Inscripcion.objects.create(
+            participante=self.ana,
+            actividad=actividad,
+        )
+        Pago.objects.create(
+            inscripcion=inscripcion,
+            monto="10.00",
+            estado=Pago.Estado.APROBADO,
+            metodo=Pago.Metodo.PRESENCIAL,
+        )
+
+        self.cambiar_estado(actividad, "cancelada")
+
+        self.assertEqual(self.destinatarios(), ["ana@example.com"])
+        self.assertIn("coordinación manual", mail.outbox[0].body)
+        self.assertIn("organizador", mail.outbox[0].body)
 
     def test_cerrar_inscripciones_no_envia_correos(self):
         actividad = self.actividad()
