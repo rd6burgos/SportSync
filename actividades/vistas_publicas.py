@@ -1,4 +1,4 @@
-from django.db.models import Count, Q
+from django.db.models import Avg, Count, Q
 import calendar
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_safe
 
 from .models import Actividad
+from mensajeria.models import ResenaOrganizador
 
 
 ESTADOS_PUBLICOS = (
@@ -285,6 +286,12 @@ def detalle_publico(request, actividad_id):
     })
 
     disponibles = actividad.cupos_disponibles()
+    resumen_resenas = ResenaOrganizador.objects.filter(
+        organizador_id=actividad.organizador_id
+    ).aggregate(
+        promedio=Avg("estrellas"),
+        cantidad=Count("pk"),
+    )
     inscripcion = None
 
     if request.user.is_authenticated:
@@ -326,6 +333,8 @@ def detalle_publico(request, actividad_id):
             "inscripcion": inscripcion,
             "pago": pago,
             "accion": accion,
+            "promedio_resenas": resumen_resenas["promedio"],
+            "cantidad_resenas": resumen_resenas["cantidad"],
         },
     )
 

@@ -1,11 +1,17 @@
 from django.contrib import admin
 
-from .models import Conversacion, Mensaje, ResenaOrganizador
+from .models import Contacto, Conversacion, Mensaje, ResenaOrganizador
 
 
 @admin.register(Conversacion)
 class ConversacionAdmin(admin.ModelAdmin):
-    list_display = ("participante_a", "participante_b", "creada_en")
+    list_display = (
+        "tipo",
+        "participante_a",
+        "participante_b",
+        "estado",
+        "creada_en",
+    )
     search_fields = (
         "participante_a__first_name",
         "participante_b__first_name",
@@ -13,6 +19,19 @@ class ConversacionAdmin(admin.ModelAdmin):
         "participante_b__email",
     )
     list_select_related = ("participante_a", "participante_b")
+
+
+@admin.register(Contacto)
+class ContactoAdmin(admin.ModelAdmin):
+    list_display = ("propietario", "usuario", "apodo", "creado_en")
+    search_fields = (
+        "propietario__first_name",
+        "propietario__email",
+        "usuario__first_name",
+        "usuario__email",
+        "apodo",
+    )
+    list_select_related = ("propietario", "usuario")
 
 
 @admin.register(Mensaje)

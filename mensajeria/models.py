@@ -6,6 +6,14 @@ from django.db.models import F, Q
 
 
 class Conversacion(models.Model):
+    class Tipo(models.TextChoices):
+        CHAT = "chat", "Chat"
+        AYUDA = "ayuda", "Solicitud de ayuda"
+
+    class Estado(models.TextChoices):
+        ABIERTA = "abierta", "Abierta"
+        CERRADA = "cerrada", "Cerrada"
+
     participante_a = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -15,6 +23,14 @@ class Conversacion(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="conversaciones_como_b",
+        null=True,
+        blank=True,
+    )
+    tipo = models.CharField(max_length=10, choices=Tipo.choices, default=Tipo.CHAT)
+    estado = models.CharField(
+        max_length=10,
+        choices=Estado.choices,
+        default=Estado.ABIERTA,
     )
     creada_en = models.DateTimeField(auto_now_add=True)
 
@@ -24,16 +40,29 @@ class Conversacion(models.Model):
             models.UniqueConstraint(
                 fields=["participante_a", "participante_b"],
                 name="mensajeria_par_unico",
+                condition=Q(tipo="chat"),
             ),
             models.CheckConstraint(
-                condition=Q(participante_a__lt=F("participante_b")),
+                condition=(
+                    Q(
+                        tipo="chat",
+                        participante_b__isnull=False,
+                        participante_a__lt=F("participante_b"),
+                    )
+                    | (
+                        Q(tipo="ayuda")
+                        & (
+                            Q(participante_b__isnull=True)
+                            | ~Q(participante_a=F("participante_b"))
+                        )
+                    )
+                ),
                 name="mensajeria_par_distinto",
             ),
         ]
 
     def clean(self):
         super().clean()
-        self._ordenar_participantes()
         if (
             self.participante_a_id
             and self.participante_b_id
@@ -42,6 +71,26 @@ class Conversacion(models.Model):
             raise ValidationError(
                 "Una conversación debe tener dos usuarios diferentes."
             )
+        if self.tipo == self.Tipo.CHAT:
+            if not self.participante_b_id:
+                raise ValidationError(
+                    {"participante_b": "Un chat normal requiere dos participantes."}
+                )
+            self._ordenar_participantes()
+        elif self.tipo == self.Tipo.AYUDA:
+            from usuarios.models import Usuario
+
+            if self.participante_a_id and self.participante_a.rol == Usuario.Rol.ADMINISTRADOR:
+                raise ValidationError(
+                    {"participante_a": "La solicitud debe iniciarla un usuario no administrador."}
+                )
+            if (
+                self.participante_b_id
+                and self.participante_b.rol != Usuario.Rol.ADMINISTRADOR
+            ):
+                raise ValidationError(
+                    {"participante_b": "La solicitud debe asignarse a un administrador."}
+                )
 
     def _ordenar_participantes(self):
         if (
@@ -56,7 +105,8 @@ class Conversacion(models.Model):
 
     def save(self, *args, **kwargs):
         ids = (self.participante_a_id, self.participante_b_id)
-        self._ordenar_participantes()
+        if self.tipo == self.Tipo.CHAT:
+            self._ordenar_participantes()
         if ids != (self.participante_a_id, self.participante_b_id):
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = set(kwargs["update_fields"]) | {
@@ -66,10 +116,52 @@ class Conversacion(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
+        if self.tipo == self.Tipo.AYUDA and self.participante_b_id is None:
+            return f"Ayuda · {self.participante_a.nombre_publico()}"
         return (
             f"{self.participante_a.nombre_publico()} · "
-            f"{self.participante_b.nombre_publico()}"
+            f"{self.participante_b.nombre_publico() if self.participante_b_id else 'Sin asignar'}"
         )
+
+
+class Contacto(models.Model):
+    propietario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contactos",
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="agregado_como_contacto",
+    )
+    apodo = models.CharField(max_length=60, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["apodo", "usuario__first_name", "usuario__last_name", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["propietario", "usuario"],
+                name="contacto_usuario_unico",
+            ),
+            models.CheckConstraint(
+                condition=~Q(propietario=F("usuario")),
+                name="contacto_no_propio",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.propietario_id and self.propietario_id == self.usuario_id:
+            raise ValidationError("No puedes agregarte a tus propios contactos.")
+
+    @property
+    def nombre_visible(self):
+        return self.apodo.strip() or self.usuario.nombre_publico()
+
+    def __str__(self):
+        return f"{self.nombre_visible} · contacto de {self.propietario.nombre_publico()}"
 
 
 class Mensaje(models.Model):

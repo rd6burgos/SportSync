@@ -1,10 +1,16 @@
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.urls import reverse
 
 from usuarios.models import Usuario
 
-from .models import Conversacion, Mensaje, ResenaOrganizador
+from .models import Contacto, Conversacion, Mensaje, ResenaOrganizador
+from .services import (
+    crear_solicitud_ayuda,
+    enviar_mensaje,
+    obtener_o_crear_chat,
+)
 
 
 class ModelosMensajeriaTests(TestCase):
@@ -119,3 +125,132 @@ class ModelosMensajeriaTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resena.full_clean()
+
+    def test_participante_no_puede_iniciar_chat_normal_con_un_organizador(self):
+        with self.assertRaises(PermissionDenied):
+            obtener_o_crear_chat(self.participante, self.organizador)
+
+    def test_organizador_puede_iniciar_chat_normal_con_un_participante(self):
+        conversacion, creada = obtener_o_crear_chat(
+            self.organizador,
+            self.participante,
+        )
+
+        self.assertTrue(creada)
+        self.assertEqual(conversacion.tipo, Conversacion.Tipo.CHAT)
+        self.assertCountEqual(
+            (conversacion.participante_a, conversacion.participante_b),
+            (self.organizador, self.participante),
+        )
+
+    def test_solicitud_de_ayuda_se_asigna_al_primer_admin_que_responde(self):
+        otro_admin = Usuario.objects.create_user(
+            "otro-admin-chat@example.com",
+            "clave-segura-123",
+            rol=Usuario.Rol.ADMINISTRADOR,
+        )
+        conversacion = crear_solicitud_ayuda(
+            self.participante,
+            "Necesito ayuda con mi inscripción",
+        )
+
+        self.assertIsNone(conversacion.participante_b_id)
+        enviar_mensaje(conversacion.pk, self.administrador, "Te ayudo.")
+
+        conversacion.refresh_from_db()
+        self.assertEqual(conversacion.participante_b_id, self.administrador.pk)
+        with self.assertRaises(PermissionDenied):
+            enviar_mensaje(conversacion.pk, otro_admin, "También respondo.")
+        self.assertEqual(conversacion.mensajes.count(), 2)
+
+    def test_un_usuario_puede_abrir_mas_de_una_solicitud_de_ayuda(self):
+        primera = crear_solicitud_ayuda(self.participante, "Primera consulta")
+        segunda = crear_solicitud_ayuda(self.participante, "Segunda consulta")
+
+        self.assertNotEqual(primera.pk, segunda.pk)
+        self.assertEqual(
+            Conversacion.objects.filter(
+                tipo=Conversacion.Tipo.AYUDA,
+                participante_a=self.participante,
+            ).count(),
+            2,
+        )
+
+    def test_apodo_de_contacto_solo_se_muestra_a_quien_lo_asigno(self):
+        Contacto.objects.create(
+            propietario=self.participante,
+            usuario=self.otro,
+            apodo="Mi compañero",
+        )
+        url = reverse("mensajeria:bandeja")
+        self.client.force_login(self.participante)
+        respuesta_propietario = self.client.get(url, {"tab": "contactos"})
+        self.assertContains(respuesta_propietario, "Mi compañero")
+
+        self.client.force_login(self.otro)
+        respuesta_otro_usuario = self.client.get(url, {"tab": "contactos"})
+        self.assertNotContains(respuesta_otro_usuario, "Mi compañero")
+
+    def test_bandeja_muestra_pestana_de_resenas_solo_a_administradores(self):
+        url = reverse("mensajeria:bandeja")
+        self.client.force_login(self.administrador)
+        respuesta_admin = self.client.get(url, {"tab": "resenas"})
+        self.assertEqual(respuesta_admin.status_code, 200)
+        self.assertContains(respuesta_admin, "Calificar organizadores")
+
+        self.client.force_login(self.participante)
+        respuesta_participante = self.client.get(url, {"tab": "resenas"})
+        self.assertEqual(respuesta_participante.status_code, 200)
+        self.assertNotContains(respuesta_participante, "Calificar organizadores")
+
+    def test_solicitud_de_ayuda_se_atiende_desde_la_bandeja_compartida(self):
+        self.client.force_login(self.participante)
+        respuesta_solicitud = self.client.post(
+            reverse("mensajeria:nueva_solicitud_ayuda"),
+            {"contenido": "No puedo ver mi inscripción."},
+        )
+        self.assertEqual(respuesta_solicitud.status_code, 302)
+        conversacion = Conversacion.objects.get(
+            tipo=Conversacion.Tipo.AYUDA,
+            participante_a=self.participante,
+        )
+
+        self.client.force_login(self.administrador)
+        respuesta_bandeja = self.client.get(
+            reverse("mensajeria:bandeja"),
+            {"tab": "ayuda", "conversacion": conversacion.pk},
+        )
+        self.assertEqual(respuesta_bandeja.status_code, 200)
+        self.assertContains(respuesta_bandeja, "Al responder")
+
+        respuesta_admin = self.client.post(
+            reverse("mensajeria:enviar", args=[conversacion.pk]),
+            {"contenido": "Voy a revisarlo."},
+        )
+        self.assertEqual(respuesta_admin.status_code, 302)
+        conversacion.refresh_from_db()
+        self.assertEqual(conversacion.participante_b_id, self.administrador.pk)
+        self.assertEqual(conversacion.mensajes.count(), 2)
+
+    def test_solo_administradores_pueden_guardar_resenas_desde_mensajeria(self):
+        url = reverse("mensajeria:guardar_resena")
+        self.client.force_login(self.participante)
+        respuesta_no_admin = self.client.post(
+            url,
+            {"organizador_id": self.organizador.pk, "estrellas": 5},
+        )
+        self.assertEqual(respuesta_no_admin.status_code, 403)
+
+        self.client.force_login(self.administrador)
+        respuesta_admin = self.client.post(
+            url,
+            {"organizador_id": self.organizador.pk, "estrellas": 4},
+        )
+        self.assertEqual(respuesta_admin.status_code, 302)
+        self.assertEqual(
+            ResenaOrganizador.objects.get(
+                organizador=self.organizador,
+                administrador=self.administrador,
+            ).estrellas,
+            4,
+        )
