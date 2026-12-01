@@ -78,6 +78,44 @@ class ComprobantePagoTests(TestCase):
         self.assertContains(comprobante, "PayPal")
         self.assertContains(comprobante, "Aprobado")
         self.assertContains(comprobante, "CAPTURE-123")
+        self.assertContains(comprobante, "Descargar PDF")
+        self.assertContains(
+            comprobante,
+            reverse(
+                "inscripciones:descargar_comprobante_pdf",
+                args=[self.inscripcion.pk],
+            ),
+        )
+
+    def test_usuario_descarga_pdf_con_detalle_de_su_pago(self):
+        self.client.force_login(self.participante)
+
+        respuesta = self.client.get(
+            reverse(
+                "inscripciones:descargar_comprobante_pdf",
+                args=[self.inscripcion.pk],
+            )
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta["Content-Type"], "application/pdf")
+        self.assertIn(b"%PDF-", respuesta.content)
+        self.assertIn(b"Ana Deportista", respuesta.content)
+        self.assertIn(b"PayPal", respuesta.content)
+        self.assertIn(b"Aprobado", respuesta.content)
+        self.assertIn(b"CAPTURE-123", respuesta.content)
+
+    def test_otro_usuario_no_puede_descargar_pdf_del_comprobante(self):
+        self.client.force_login(self.otro_participante)
+
+        respuesta = self.client.get(
+            reverse(
+                "inscripciones:descargar_comprobante_pdf",
+                args=[self.inscripcion.pk],
+            )
+        )
+
+        self.assertEqual(respuesta.status_code, 404)
 
     def test_usuario_no_ve_comprobante_en_actividad_gratuita(self):
         self.pago.delete()
