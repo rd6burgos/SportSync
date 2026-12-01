@@ -294,6 +294,7 @@ def detalle_publico(request, actividad_id):
             .exclude(estado="cancelada")
             .first()
         )
+    pago = inscripcion.pago_actual if inscripcion else None
 
     # Qué debe ofrecer la página a este visitante.
     # Una inscripción existente tiene prioridad sobre el estado de la actividad:
@@ -323,6 +324,7 @@ def detalle_publico(request, actividad_id):
             "consulta_calendario": consulta_calendario,
             "disponibles": disponibles,
             "inscripcion": inscripcion,
+            "pago": pago,
             "accion": accion,
         },
     )

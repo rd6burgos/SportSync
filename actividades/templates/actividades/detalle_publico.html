@@ -143,10 +143,18 @@
             <p class="mt-6 rounded-lg bg-green-50 p-4 font-semibold text-green-900">
                 Ya estás inscrito en esta actividad.
             </p>
-            <a href="{% url 'inscripciones:detalle' inscripcion.pk %}"
-               class="mt-4 inline-block rounded-full bg-blue-700 px-8 py-3 font-bold text-white transition hover:bg-blue-800">
-                Ver mi QR
-            </a>
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <a href="{% url 'inscripciones:detalle' inscripcion.pk %}"
+                   class="inline-flex rounded-full bg-blue-700 px-8 py-3 font-bold text-white transition hover:bg-blue-800">
+                    Ver mi QR
+                </a>
+                {% if pago %}
+                    <a href="{% url 'inscripciones:comprobante' inscripcion.pk %}"
+                       class="inline-flex rounded-full bg-amber-700 px-8 py-3 font-bold text-white transition hover:bg-amber-800">
+                        Comprobante
+                    </a>
+                {% endif %}
+            </div>
       {% elif accion == "sin_cupo" %}
             <!-- CAMBIO ETAPA 10: BOTÓN DE LISTA DE ESPERA CUANDO NO HAY CUPO -->
             <div class="mt-6 flex flex-col items-start gap-3">
