@@ -61,11 +61,20 @@ def panel_administrador(request):
         .select_related("participante")
         .order_by("fecha_solicitud")
     )
+    orden_usuarios = ("first_name", "last_name", "email")
+    organizadores = Usuario.objects.filter(
+        rol=Usuario.Rol.ORGANIZADOR,
+    ).order_by(*orden_usuarios)
+    usuarios = Usuario.objects.order_by(*orden_usuarios)
 
     return render(
         request,
         "usuarios/panel_administrador.html",
-        {"solicitudes": solicitudes},
+        {
+            "solicitudes": solicitudes,
+            "organizadores": organizadores,
+            "usuarios": usuarios,
+        },
     )
 
 

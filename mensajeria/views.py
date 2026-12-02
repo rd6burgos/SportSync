@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Avg, Count, Max, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -132,6 +133,7 @@ def bandeja(request):
     seleccionada = None
     nombre_seleccionado = ""
     mensajes_conversacion = []
+    ultimo_mensaje_id = 0
     puede_responder = False
     id_seleccionado = request.GET.get("conversacion")
     if id_seleccionado and pestana in ("chats", "ayuda"):
@@ -151,6 +153,9 @@ def bandeja(request):
         mensajes_conversacion = seleccionada.mensajes.select_related(
             "remitente"
         ).all()
+        ultimo_mensaje_id = (
+            mensajes_conversacion.values_list("pk", flat=True).last() or 0
+        )
         if seleccionada.tipo == Conversacion.Tipo.CHAT:
             puede_responder = usuario.pk in (
                 seleccionada.participante_a_id,
@@ -221,6 +226,7 @@ def bandeja(request):
             "elementos": elementos,
             "seleccionada": seleccionada,
             "nombre_seleccionado": nombre_seleccionado,
+            "ultimo_mensaje_id": ultimo_mensaje_id,
             "mensajes_conversacion": mensajes_conversacion,
             "puede_responder": puede_responder,
             "contactos": contactos.values(),
@@ -238,6 +244,84 @@ def bandeja(request):
                 and seleccionada.participante_a_id == usuario.pk
             ),
         },
+    )
+
+
+@login_required
+@require_safe
+def obtener_mensajes_nuevos(request, conversacion_id):
+    conversaciones_visibles = (
+        Q(
+            tipo=Conversacion.Tipo.CHAT,
+            participante_a=request.user,
+        )
+        | Q(
+            tipo=Conversacion.Tipo.CHAT,
+            participante_b=request.user,
+        )
+        | Q(
+            tipo=Conversacion.Tipo.AYUDA,
+            participante_a=request.user,
+        )
+    )
+    if request.user.rol == Usuario.Rol.ADMINISTRADOR:
+        conversaciones_visibles |= Q(
+            tipo=Conversacion.Tipo.AYUDA,
+            participante_b__isnull=True,
+        ) | Q(
+            tipo=Conversacion.Tipo.AYUDA,
+            participante_b=request.user,
+        )
+
+    conversacion = get_object_or_404(
+        Conversacion.objects.filter(conversaciones_visibles).distinct(),
+        pk=conversacion_id,
+    )
+    after_value = request.GET.get("after", "0")
+    try:
+        after_id = int(after_value)
+    except (TypeError, ValueError):
+        return JsonResponse(
+            {"error": "El identificador del último mensaje no es válido."},
+            status=400,
+        )
+    if after_id < 0:
+        return JsonResponse(
+            {"error": "El identificador del último mensaje no es válido."},
+            status=400,
+        )
+
+    nuevos = list(
+        conversacion.mensajes.filter(pk__gt=after_id)
+        .select_related("remitente")
+        .order_by("pk")
+    )
+    ids_recibidos = [
+        mensaje.pk
+        for mensaje in nuevos
+        if mensaje.remitente_id != request.user.pk
+    ]
+    if ids_recibidos:
+        Mensaje.objects.filter(
+            pk__in=ids_recibidos,
+            leido_en__isnull=True,
+        ).update(leido_en=timezone.now())
+
+    return JsonResponse(
+        {
+            "messages": [
+                {
+                    "id": mensaje.pk,
+                    "sender": mensaje.remitente.nombre_publico(),
+                    "content": mensaje.contenido,
+                    "sent_at": timezone.localtime(mensaje.enviado_en).strftime(
+                        "%d/%m/%Y %H:%M"
+                    ),
+                    "is_mine": mensaje.remitente_id == request.user.pk,
+                }
+                for mensaje in nuevos
+            ],
+        }
     )
 
 

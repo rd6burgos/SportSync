@@ -3,80 +3,158 @@
 {% block titulo %}Panel del administrador | SportSync{% endblock %}
 
 {% block contenido %}
-<section class="mx-auto max-w-4xl px-6 py-12">
-    <div class="rounded-2xl bg-white p-8 text-slate-900 shadow-lg">
-        <h1 class="mb-4 text-3xl font-bold">
-            Panel del administrador
-        </h1>
+<section class="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+    <div class="space-y-8">
+        <header class="rounded-2xl bg-white p-6 text-slate-900 shadow-lg sm:p-8">
+            <p class="text-sm font-bold uppercase tracking-wider text-cyan-800">Administración</p>
+            <h1 class="mt-2 text-3xl font-black sm:text-4xl">Panel del administrador</h1>
+            <p class="mt-2 text-slate-600">Consulta las cuentas registradas y revisa solicitudes para convertirse en organizador.</p>
+        </header>
 
-        <p class="mb-6 text-slate-600">
-            Solicitudes pendientes para convertirse en organizador.
-        </p>
-
-        {% for solicitud in solicitudes %}
-            <article class="mb-5 rounded-lg border border-slate-200 p-5">
-                <h2 class="mb-2 text-xl font-semibold">
-                    {{ solicitud.participante.first_name|default:solicitud.participante.email }}
-                </h2>
-
-                <p class="break-words">
-                    <strong>Correo:</strong>
-                    {{ solicitud.participante.email }}
-                </p>
-
-                <p class="mt-2">
-                    <strong>Fecha de solicitud:</strong>
-                    {{ solicitud.fecha_solicitud|date:"d/m/Y H:i" }}
-                </p>
-
-                <p class="mt-2">
-                    <strong>Estado:</strong>
-                    {{ solicitud.get_estado_display }}
-                </p>
-
-                <div class="mt-4">
-                    <strong>Motivo:</strong>
-                    <div class="mt-1 whitespace-normal break-words">
-                        {{ solicitud.motivo|linebreaksbr }}
-                    </div>
+        <section class="rounded-2xl bg-white p-6 text-slate-900 shadow-lg sm:p-8" aria-labelledby="solicitudes-pendientes">
+            <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <h2 id="solicitudes-pendientes" class="text-2xl font-bold">Solicitudes de organizador</h2>
+                    <p class="mt-1 text-slate-600">Solicitudes pendientes de revisión.</p>
                 </div>
-                <form
-                          method="post"
-                            action="{% url 'usuarios:aprobar_solicitud' solicitud.id %}"
-                            class="mt-5"
-                             >  
-                             {% csrf_token %}
+                <span class="rounded-full bg-amber-100 px-4 py-2 text-sm font-bold text-amber-900">
+                    {{ solicitudes|length }} pendiente{{ solicitudes|length|pluralize:"s" }}
+                </span>
+            </div>
 
-                              <button
-                               type="submit"
-                              class="rounded-lg bg-green-700 px-5 py-3 font-semibold text-white hover:bg-green-800"
-    >
-        Aprobar solicitud
-    </button>
-</form>   
+            <div class="space-y-4">
+                {% for solicitud in solicitudes %}
+                    <article class="rounded-xl border border-slate-200 p-5">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h3 class="text-lg font-bold">{{ solicitud.participante.nombre_publico }}</h3>
+                                <p class="break-all text-sm text-slate-600">{{ solicitud.participante.email }}</p>
+                            </div>
+                            <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800">
+                                {{ solicitud.get_estado_display }}
+                            </span>
+                        </div>
 
-     <form
-    method="post"
-    action="{% url 'usuarios:rechazar_solicitud' solicitud.id %}"
-    class="mt-3"
->
-    {% csrf_token %}
+                        <p class="mt-3 text-sm text-slate-600">
+                            Solicitada el {{ solicitud.fecha_solicitud|date:"d/m/Y H:i" }}
+                        </p>
+                        <div class="mt-4">
+                            <h4 class="font-semibold">Motivo</h4>
+                            <p class="mt-1 whitespace-pre-line break-words text-slate-700">{{ solicitud.motivo }}</p>
+                        </div>
 
-    <button
-        type="submit"
-        class="rounded-lg bg-red-700 px-5 py-3 font-semibold text-white hover:bg-red-800"
-    >
-        Rechazar solicitud
-    </button>
-</form>
+                        <div class="mt-5 flex flex-wrap gap-3">
+                            <form method="post" action="{% url 'usuarios:aprobar_solicitud' solicitud.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="rounded-lg bg-green-700 px-5 py-2.5 font-semibold text-white hover:bg-green-800">
+                                    Aprobar solicitud
+                                </button>
+                            </form>
+                            <form method="post" action="{% url 'usuarios:rechazar_solicitud' solicitud.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="rounded-lg bg-red-700 px-5 py-2.5 font-semibold text-white hover:bg-red-800">
+                                    Rechazar
+                                </button>
+                            </form>
+                        </div>
+                    </article>
+                {% empty %}
+                    <p class="rounded-xl bg-slate-50 p-5 text-slate-600">No hay solicitudes pendientes de revisión.</p>
+                {% endfor %}
+            </div>
+        </section>
 
+        <section class="rounded-2xl bg-white p-6 text-slate-900 shadow-lg sm:p-8" aria-labelledby="lista-organizadores">
+            <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <h2 id="lista-organizadores" class="text-2xl font-bold">Organizadores</h2>
+                    <p class="mt-1 text-slate-600">Todas las cuentas con rol de organizador.</p>
+                </div>
+                <span class="rounded-full bg-cyan-100 px-4 py-2 text-sm font-bold text-cyan-900">
+                    {{ organizadores|length }} en total
+                </span>
+            </div>
 
-            </article>
-        {% empty %}
-            <p class="rounded-lg bg-slate-100 p-4">
-                No hay solicitudes pendientes de revisión.
-            </p>
-        {% endfor %}
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[36rem] border-collapse text-left">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm text-slate-500">
+                            <th scope="col" class="px-3 py-3 font-semibold">Nombre</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Correo</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Estado</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Registrado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for organizador in organizadores %}
+                            <tr class="border-b border-slate-100 last:border-0">
+                                <td class="px-3 py-4 font-semibold">{{ organizador.nombre_publico }}</td>
+                                <td class="break-all px-3 py-4 text-slate-600">{{ organizador.email }}</td>
+                                <td class="px-3 py-4">
+                                    {% if organizador.is_active %}
+                                        <span class="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">Activo</span>
+                                    {% else %}
+                                        <span class="rounded-full bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700">Inactivo</span>
+                                    {% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-4 text-sm text-slate-600">{{ organizador.date_joined|date:"d/m/Y" }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="4" class="px-3 py-5 text-slate-600">Todavía no hay organizadores registrados.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="rounded-2xl bg-white p-6 text-slate-900 shadow-lg sm:p-8" aria-labelledby="lista-usuarios">
+            <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <h2 id="lista-usuarios" class="text-2xl font-bold">Usuarios registrados</h2>
+                    <p class="mt-1 text-slate-600">Listado de todas las cuentas de SportSync.</p>
+                </div>
+                <span class="rounded-full bg-violet-100 px-4 py-2 text-sm font-bold text-violet-900">
+                    {{ usuarios|length }} en total
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[40rem] border-collapse text-left">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm text-slate-500">
+                            <th scope="col" class="px-3 py-3 font-semibold">Nombre</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Correo</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Rol</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Estado</th>
+                            <th scope="col" class="px-3 py-3 font-semibold">Registrado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for cuenta in usuarios %}
+                            <tr class="border-b border-slate-100 last:border-0">
+                                <td class="px-3 py-4 font-semibold">{{ cuenta.nombre_publico }}</td>
+                                <td class="break-all px-3 py-4 text-slate-600">{{ cuenta.email }}</td>
+                                <td class="px-3 py-4">{{ cuenta.get_rol_display }}</td>
+                                <td class="px-3 py-4">
+                                    {% if cuenta.is_active %}
+                                        <span class="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">Activo</span>
+                                    {% else %}
+                                        <span class="rounded-full bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700">Inactivo</span>
+                                    {% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-4 text-sm text-slate-600">{{ cuenta.date_joined|date:"d/m/Y" }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="5" class="px-3 py-5 text-slate-600">No hay usuarios registrados.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
     </div>
 </section>
 {% endblock %}

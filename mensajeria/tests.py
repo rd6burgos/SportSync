@@ -203,6 +203,99 @@ class ModelosMensajeriaTests(TestCase):
         self.assertEqual(respuesta_participante.status_code, 200)
         self.assertNotContains(respuesta_participante, "Calificar organizadores")
 
+    def test_usuario_recibe_mensajes_nuevos_sin_recargar_y_se_marcan_leidos(self):
+        conversacion = Conversacion.objects.create(
+            participante_a=self.participante,
+            participante_b=self.otro,
+        )
+        anterior = Mensaje.objects.create(
+            conversacion=conversacion,
+            remitente=self.otro,
+            contenido="Mensaje anterior",
+        )
+        entrante = Mensaje.objects.create(
+            conversacion=conversacion,
+            remitente=self.participante,
+            contenido="<script>alert('xss')</script>",
+        )
+        mensaje_nuevo = Mensaje.objects.create(
+            conversacion=conversacion,
+            remitente=self.otro,
+            contenido="Mensaje recibido",
+        )
+        self.client.force_login(self.participante)
+
+        respuesta = self.client.get(
+            reverse(
+                "mensajeria:mensajes_nuevos",
+                args=[conversacion.pk],
+            ),
+            {"after": anterior.pk},
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        datos = respuesta.json()["messages"]
+        self.assertEqual([mensaje["id"] for mensaje in datos], [
+            entrante.pk,
+            mensaje_nuevo.pk,
+        ])
+        self.assertEqual(datos[0]["content"], "<script>alert('xss')</script>")
+        self.assertTrue(datos[0]["is_mine"])
+        self.assertFalse(datos[1]["is_mine"])
+        mensaje_nuevo.refresh_from_db()
+        self.assertIsNotNone(mensaje_nuevo.leido_en)
+
+    def test_usuario_no_puede_consultar_mensajes_de_otra_conversacion(self):
+        conversacion = Conversacion.objects.create(
+            participante_a=self.participante,
+            participante_b=self.otro,
+        )
+        self.client.force_login(self.administrador)
+
+        respuesta = self.client.get(
+            reverse(
+                "mensajeria:mensajes_nuevos",
+                args=[conversacion.pk],
+            ),
+            {"after": 0},
+        )
+
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_usuario_no_puede_consultar_ayuda_de_otro_usuario(self):
+        conversacion = crear_solicitud_ayuda(
+            self.participante,
+            "Solicitud privada",
+        )
+        self.client.force_login(self.otro)
+
+        respuesta = self.client.get(
+            reverse(
+                "mensajeria:mensajes_nuevos",
+                args=[conversacion.pk],
+            ),
+            {"after": 0},
+        )
+
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_endpoint_rechaza_un_identificador_de_mensaje_invalido(self):
+        conversacion, _ = obtener_o_crear_chat(
+            self.participante,
+            self.otro,
+        )
+        self.client.force_login(self.participante)
+
+        respuesta = self.client.get(
+            reverse(
+                "mensajeria:mensajes_nuevos",
+                args=[conversacion.pk],
+            ),
+            {"after": "incorrecto"},
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+
     def test_solicitud_de_ayuda_se_atiende_desde_la_bandeja_compartida(self):
         self.client.force_login(self.participante)
         respuesta_solicitud = self.client.post(

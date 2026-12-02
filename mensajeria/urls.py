@@ -19,5 +19,10 @@ urlpatterns = [
         views.enviar,
         name="enviar",
     ),
+    path(
+        "conversacion/<int:conversacion_id>/mensajes-nuevos/",
+        views.obtener_mensajes_nuevos,
+        name="mensajes_nuevos",
+    ),
     path("resenas/guardar/", views.guardar_resena, name="guardar_resena"),
 ]
