@@ -230,16 +230,21 @@
                                 </p>
                             {% endif %}
                         </header>
-                        <div class="flex-1 space-y-3 overflow-y-auto p-4">
+                        <div id="chat-messages"
+                             class="flex-1 space-y-3 overflow-y-auto p-4"
+                             data-messages-url="{% url 'mensajeria:mensajes_nuevos' seleccionada.pk %}"
+                             data-last-message-id="{{ ultimo_mensaje_id }}"
+                             aria-live="polite"
+                             aria-relevant="additions">
                             {% for mensaje_chat in mensajes_conversacion %}
-                                <article class="max-w-[85%] rounded-xl p-3 {% if mensaje_chat.remitente_id == user.pk %}ml-auto bg-cyan-100{% else %}bg-slate-100{% endif %}">
+                                <article data-message-id="{{ mensaje_chat.pk }}" class="max-w-[85%] rounded-xl p-3 {% if mensaje_chat.remitente_id == user.pk %}ml-auto bg-cyan-100{% else %}bg-slate-100{% endif %}">
                                     <p class="text-xs font-bold text-slate-600">
                                         {{ mensaje_chat.remitente.nombre_publico }} · {{ mensaje_chat.enviado_en|date:"d/m/Y H:i" }}
                                     </p>
                                     <p class="mt-1 break-words text-slate-900">{{ mensaje_chat.contenido|linebreaksbr }}</p>
                                 </article>
                             {% empty %}
-                                <p class="text-slate-600">Inicia la conversación con un mensaje.</p>
+                                <p data-empty-messages class="text-slate-600">Inicia la conversación con un mensaje.</p>
                             {% endfor %}
                         </div>
                         {% if puede_responder %}
@@ -251,6 +256,68 @@
                                 </button>
                             </form>
                         {% endif %}
+                        <script nonce="{{ request.csp_nonce }}">
+                            (() => {
+                                const lista = document.getElementById("chat-messages");
+                                if (!lista) return;
+
+                                let ultimoId = Number(lista.dataset.lastMessageId || 0);
+                                let consultando = false;
+                                const temporizador = window.setInterval(async () => {
+                                    if (document.hidden || consultando) return;
+                                    consultando = true;
+                                    try {
+                                        const url = new URL(lista.dataset.messagesUrl, window.location.origin);
+                                        url.searchParams.set("after", String(ultimoId));
+                                        const respuesta = await fetch(url, {
+                                            credentials: "same-origin",
+                                            headers: {"Accept": "application/json"},
+                                            cache: "no-store"
+                                        });
+                                        if (!respuesta.ok) {
+                                            throw new Error(`La actualización del chat falló (${respuesta.status}).`);
+                                        }
+                                        const datos = await respuesta.json();
+                                        const marcadorVacio = lista.querySelector("[data-empty-messages]");
+                                        if (datos.messages.length && marcadorVacio) {
+                                            marcadorVacio.remove();
+                                        }
+                                        datos.messages.forEach((mensaje) => {
+                                            if (mensaje.id <= ultimoId) return;
+                                            const articulo = document.createElement("article");
+                                            articulo.dataset.messageId = String(mensaje.id);
+                                            articulo.className = mensaje.is_mine
+                                                ? "max-w-[85%] rounded-xl p-3 ml-auto bg-cyan-100"
+                                                : "max-w-[85%] rounded-xl p-3 bg-slate-100";
+
+                                            const encabezado = document.createElement("p");
+                                            encabezado.className = "text-xs font-bold text-slate-600";
+                                            encabezado.textContent = `${mensaje.sender} · ${mensaje.sent_at}`;
+
+                                            const contenido = document.createElement("p");
+                                            contenido.className = "mt-1 break-words whitespace-pre-wrap text-slate-900";
+                                            contenido.textContent = mensaje.content;
+
+                                            articulo.append(encabezado, contenido);
+                                            lista.append(articulo);
+                                            ultimoId = mensaje.id;
+                                        });
+                                        lista.dataset.lastMessageId = String(ultimoId);
+                                        if (datos.messages.length) {
+                                            lista.scrollTop = lista.scrollHeight;
+                                        }
+                                    } catch (error) {
+                                        console.error("No se pudieron actualizar los mensajes.", error);
+                                    } finally {
+                                        consultando = false;
+                                    }
+                                }, 2500);
+
+                                window.addEventListener("pagehide", () => {
+                                    window.clearInterval(temporizador);
+                                }, {once: true});
+                            })();
+                        </script>
                     {% else %}
                         <div class="flex flex-1 items-center justify-center p-8 text-center text-slate-600">
                             <p>Selecciona una conversación para ver los mensajes.</p>
